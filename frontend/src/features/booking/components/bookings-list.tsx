@@ -165,7 +165,6 @@ export function BookingsList({
   const [busy, setBusy] = useState("");
   const [rejectingId, setRejectingId] = useState("");
   const [routeBooking, setRouteBooking] = useState<Booking | null>(null);
-  const [paymentNoticeId, setPaymentNoticeId] = useState("");
 
   useEffect(() => {
     setPage(1);
@@ -323,18 +322,6 @@ export function BookingsList({
                       Navigate
                     </a>
                   ) : null
-                ) : null}
-                {scope === "mine" && booking.status === "CONFIRMED" ? (
-                  <div className="flex items-center gap-2">
-                    {paymentNoticeId === booking.id ? <span className="text-[11px] font-semibold text-slate-500">Coming soon</span> : null}
-                    <button
-                      type="button"
-                      onClick={() => setPaymentNoticeId(booking.id)}
-                      className="inline-flex h-7 items-center rounded-full bg-[var(--primary)] px-2.5 text-[10px] font-semibold text-white"
-                    >
-                      Pay online
-                    </button>
-                  </div>
                 ) : null}
               </div>
               {scope === "orders" && (feedback.rating || feedback.review) ? (

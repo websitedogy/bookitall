@@ -141,8 +141,8 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
           }),
         );
         await this.addHistory(booking.id, BookingStatus.PENDING, BookingStatus.AWAITING_PAYMENT, customerId, 'Booking created');
-        await this.payments.createForBooking(booking.id, Number(booking.total), PaymentMethod.UPI);
-        await this.notify(customerId, NotificationType.BOOKING_CREATED, 'Booking created', `Pay to confirm ${booking.bookingNumber}`, {
+        await this.payments.createForBooking(booking.id, Number(booking.total), PaymentMethod.CASH);
+        await this.notify(customerId, NotificationType.BOOKING_CREATED, 'Booking created', `Confirm cash on delivery for ${booking.bookingNumber}`, {
           href: `/my-bookings/${booking.id}`,
           bookingId: booking.id,
         });
@@ -229,8 +229,8 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       total,
       paid,
       currency: 'INR',
-      method: dto.method ?? PaymentMethod.UPI,
-      payAfterService: dto.method === PaymentMethod.CASH,
+      method: PaymentMethod.CASH,
+      payAfterService: true,
     };
   }
 
@@ -266,7 +266,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (alreadyPaid) {
       throw new BadRequestException('This booking is already paid');
     }
-    const method = dto.method ?? PaymentMethod.UPI;
+    const method = PaymentMethod.CASH;
     const details = this.chargeDetails(dto, method);
 
     let walletDebited = false;

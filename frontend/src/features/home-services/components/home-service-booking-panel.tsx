@@ -34,7 +34,7 @@ export function HomeServiceBookingPanel({ service }: { service: HomeService }) {
       await api(`/bookings/${created.data?.id}/pay`, {
         method: "POST",
         token,
-        body: JSON.stringify({ method: "UPI" }),
+        body: JSON.stringify({ method: "CASH" }),
       });
       router.push("/my-bookings");
     } catch (err) {

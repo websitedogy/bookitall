@@ -10,12 +10,7 @@ import type { Booking } from "@/shared/types/catalog";
 import { cn } from "@/shared/lib/cn";
 import { serviceLocationOf, vendorSeesCustomerLocation, customerNameOf, customerPhoneOf, serviceLabelOf, hotelStatusLabel, serviceCanCloseWithCode, CustomerCompletionCode, VendorCompletionForm } from "@/features/booking/components/bookings-list";
 import { VendorRejectPanel } from "@/features/vendors/my-orders/vendor-reject-panel";
-import {
-  emptyPayment,
-  PaymentFields,
-  paymentPayload,
-  validatePaymentDraft,
-} from "@/features/cart/payment-fields";
+import { emptyPayment, PaymentFields, paymentPayload } from "@/features/cart/payment-fields";
 
 export function BookingDetailPage({ id }: { id: string }) {
   const router = useRouter();
@@ -26,7 +21,7 @@ export function BookingDetailPage({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
-  const [draft, setDraft] = useState(emptyPayment());
+  const [draft] = useState(() => emptyPayment("CASH"));
 
   useEffect(() => {
     if (!ready) return;
@@ -54,11 +49,6 @@ export function BookingDetailPage({ id }: { id: string }) {
 
   async function pay() {
     if (!token || !booking) return;
-    const invalid = validatePaymentDraft(draft, Number.MAX_SAFE_INTEGER, Number(booking.total));
-    if (invalid && draft.method !== "WALLET") {
-      setError(invalid);
-      return;
-    }
     setBusy(true);
     setError("");
     try {
@@ -69,7 +59,7 @@ export function BookingDetailPage({ id }: { id: string }) {
       });
       setBooking(res.data ?? booking);
     } catch (err) {
-      setError(err instanceof ApiError || err instanceof Error ? err.message : "Payment failed");
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Could not confirm booking");
     } finally {
       setBusy(false);
     }
@@ -222,7 +212,7 @@ export function BookingDetailPage({ id }: { id: string }) {
             <Row
               label="Payment"
               value={[
-                booking.payment.method === "CASH" && isSpecialSchedule ? "Cash on delivery" : booking.payment.method,
+                booking.payment.method === "CASH" ? "Cash on delivery" : booking.payment.method,
                 booking.payment.status,
               ].filter(Boolean).join(" · ")}
             />
@@ -231,43 +221,14 @@ export function BookingDetailPage({ id }: { id: string }) {
         {error ? <p className="mt-4 text-sm text-[var(--error)]">{error}</p> : null}
         {canPay ? (
           <div className="mt-5">
-            <div className="flex flex-wrap gap-2">
-              {["UPI", "CARD", "NET_BANKING", "WALLET", "CASH"].map((method) => (
-                <button
-                  key={method}
-                  type="button"
-                  onClick={() => setDraft((prev) => ({ ...prev, method: method as typeof prev.method }))}
-                  className={cn(
-                    "rounded-full px-3 py-1.5 text-xs font-semibold ring-1",
-                    draft.method === method
-                      ? "bg-[var(--primary)] text-white ring-[var(--primary)]"
-                      : "bg-white text-slate-600 ring-[var(--border)]",
-                  )}
-                >
-                  {method === "NET_BANKING"
-                    ? "Net banking"
-                    : method === "CASH"
-                      ? isSpecialSchedule
-                        ? "Cash on delivery"
-                        : "Pay later"
-                      : method}
-                </button>
-              ))}
-            </div>
-            <PaymentFields draft={draft} onChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))} />
+            <PaymentFields draft={draft} />
             <button
               type="button"
               disabled={busy}
               onClick={() => void pay()}
               className="mt-4 inline-flex h-12 w-full items-center justify-center rounded-full bg-[var(--primary)] text-sm font-semibold text-white disabled:opacity-60"
             >
-              {busy
-                ? "Paying…"
-                : draft.method === "CASH"
-                  ? isSpecialSchedule
-                    ? "Confirm cash on delivery"
-                    : "Confirm pay later"
-                  : `Pay ${inr(booking.total)}`}
+              {busy ? "Confirming…" : "Confirm cash on delivery"}
             </button>
           </div>
         ) : null}

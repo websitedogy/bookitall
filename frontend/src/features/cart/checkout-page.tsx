@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CreditCard, Landmark, Smartphone, Wallet } from "lucide-react";
+import { Wallet } from "lucide-react";
 import { useAuth, useAuthHydrated } from "@/features/auth/store";
 import { api, ApiError } from "@/shared/lib/api";
 import { cn } from "@/shared/lib/cn";
@@ -13,24 +13,9 @@ import { trackBeginCheckout } from "@/shared/lib/analytics";
 import { useCart } from "./store";
 import { cartTotals, lineSubtotal, nightsBetween } from "./pricing";
 import { saveLastOrder, toCheckoutItems, type CheckoutResult } from "./checkout-payload";
-import {
-  emptyPayment,
-  PaymentFields,
-  paymentPayload,
-  validatePaymentDraft,
-  type PayMethod,
-} from "./payment-fields";
-
-const METHODS = [
-  { id: "UPI" as const, label: "UPI", hint: "GPay, PhonePe, Paytm", icon: Smartphone },
-  { id: "CARD" as const, label: "Card", hint: "Visa, Mastercard, RuPay", icon: CreditCard },
-  { id: "NET_BANKING" as const, label: "Net banking", hint: "All major banks", icon: Landmark },
-  { id: "WALLET" as const, label: "Wallet", hint: "Book It All wallet", icon: Wallet },
-  { id: "CASH" as const, label: "Pay after service", hint: "Cash / UPI to vendor after work", icon: Wallet },
-];
+import { emptyPayment, PaymentFields, paymentPayload } from "./payment-fields";
 
 type Quote = { subtotal: number; tax: number; total: number; currency: string };
-type WalletInfo = { availableBalance: string; currency: string };
 
 export function CheckoutPage() {
   const router = useRouter();
@@ -43,24 +28,22 @@ export function CheckoutPage() {
 
   const [address, setAddress] = useState("");
   const [editAddress, setEditAddress] = useState(false);
-  const [draft, setDraft] = useState(emptyPayment());
+  const [draft] = useState(() => emptyPayment("CASH"));
   const [quote, setQuote] = useState<Quote | null>(null);
-  const [wallet, setWallet] = useState<WalletInfo | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const hotelCheckout = items.length > 0 && items.every((item) => item.categoryId === "hotels");
-  const payMethods = hotelCheckout
-    ? [
-        { id: "UPI" as const, label: "UPI", hint: "GPay, PhonePe, Paytm", icon: Smartphone },
-        { id: "CARD" as const, label: "Card", hint: "Visa, Mastercard, RuPay", icon: CreditCard },
-        { id: "NET_BANKING" as const, label: "Net banking", hint: "All major banks", icon: Landmark },
-        { id: "CASH" as const, label: "COD", hint: "Pay cash at the hotel", icon: Wallet },
-      ]
-    : METHODS;
+  const payMethods = [
+    {
+      id: "CASH" as const,
+      label: "Cash on delivery",
+      hint: hotelCheckout ? "Pay cash at the hotel" : "Pay cash after service",
+      icon: Wallet,
+    },
+  ];
   const guest = items.find((item) => item.guestName?.trim() || item.guestPhone?.trim());
   const totals = quote ?? localTotals;
-  const walletBalance = Number(wallet?.availableBalance ?? 0);
   const needsAddress = items.some((item) => !["hotels", "tours"].includes(item.categoryId));
   const stayLocation = items.find(
     (item) => ["hotels", "tours"].includes(item.categoryId) && (item.address || item.customerLat != null),
@@ -110,20 +93,6 @@ export function CheckoutPage() {
     trackBeginCheckout({ value: totals.total, item_count: items.length });
   }, [items.length, totals.total]);
 
-  useEffect(() => {
-    if (!token) return;
-    api<WalletInfo>("/wallet", { token })
-      .then((res) => {
-        if (res.data) setWallet(res.data);
-      })
-      .catch(() => setWallet(null));
-  }, [token]);
-
-  function setMethod(method: PayMethod) {
-    setDraft((prev) => ({ ...prev, method }));
-    setError("");
-  }
-
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -138,11 +107,6 @@ export function CheckoutPage() {
     const needsAddressNow = items.some((item) => !["hotels", "tours"].includes(item.categoryId));
     if (needsAddressNow && !address.trim() && items.every((item) => !item.address)) {
       setError("Add a service address so the vendor can reach you.");
-      return;
-    }
-    const invalid = validatePaymentDraft(draft, walletBalance, totals.total);
-    if (invalid) {
-      setError(invalid);
       return;
     }
     setBusy(true);
@@ -187,8 +151,7 @@ export function CheckoutPage() {
     );
   }
 
-  const payLabel =
-    draft.method === "CASH" ? "Place booking" : busy ? "Paying…" : `Pay ${inr(totals.total)}`;
+  const payLabel = busy ? "Placing booking…" : "Place booking";
 
   return (
     <form onSubmit={onSubmit} className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[1.35fr_0.85fr]">
@@ -259,15 +222,12 @@ export function CheckoutPage() {
           <ul className="mt-3 space-y-2">
             {payMethods.map((option) => {
               const Icon = option.icon;
-              const active = draft.method === option.id;
               return (
                 <li key={option.id}>
-                  <button
-                    type="button"
-                    onClick={() => setMethod(option.id)}
+                  <div
                     className={cn(
                       "flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left ring-1",
-                      active ? "bg-[var(--primary-soft)] ring-[var(--primary)]" : "bg-white ring-[var(--border)]",
+                      "bg-[var(--primary-soft)] ring-[var(--primary)]",
                     )}
                   >
                     <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white">
@@ -277,22 +237,12 @@ export function CheckoutPage() {
                       <span className="block text-sm font-semibold">{option.label}</span>
                       <span className="block text-xs text-[var(--text-muted)]">{option.hint}</span>
                     </span>
-                  </button>
+                  </div>
                 </li>
               );
             })}
           </ul>
-          <PaymentFields draft={draft} onChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))} />
-          {draft.method === "WALLET" ? (
-            <div className="mt-4 rounded-2xl bg-[var(--background-blue)] px-3 py-3">
-              <p className="text-sm font-medium">Balance {inr(walletBalance)}</p>
-              {walletBalance < totals.total ? (
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  Your wallet balance is not enough for this booking. Choose another payment method.
-                </p>
-              ) : null}
-            </div>
-          ) : null}
+          <PaymentFields draft={draft} />
         </section>
       </div>
 
@@ -328,7 +278,7 @@ export function CheckoutPage() {
             <dd>{inr(totals.tax)}</dd>
           </div>
           <div className="flex justify-between font-semibold">
-            <dt>{draft.method === "CASH" ? "To pay later" : "To pay"}</dt>
+            <dt>To pay on delivery</dt>
             <dd>{inr(totals.total)}</dd>
           </div>
         </dl>
@@ -338,16 +288,12 @@ export function CheckoutPage() {
           disabled={busy}
           className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-full bg-[var(--primary)] text-sm font-semibold text-white disabled:opacity-60"
         >
-          {busy && draft.method !== "CASH" ? "Paying…" : payLabel}
+          {payLabel}
         </button>
         <p className="mt-3 text-center text-xs text-[var(--text-muted)]">
-          {draft.method === "CASH"
-            ? hotelCheckout
-              ? "Pay cash at the hotel. The booking is confirmed now."
-              : "No money is collected now."
-            : draft.method === "WALLET"
-              ? "Amount is deducted from your Book It All wallet."
-              : "Card and UPI details are checked here. Full card number is not stored."}
+          {hotelCheckout
+            ? "Pay cash at the hotel. The booking is confirmed now."
+            : "Cash on delivery — no money is collected now."}
         </p>
       </aside>
     </form>

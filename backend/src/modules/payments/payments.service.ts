@@ -19,7 +19,7 @@ const BANKS = new Set(['SBI', 'HDFC', 'ICICI', 'AXIS', 'KOTAK', 'PNB', 'BOB', 'U
 export class PaymentsService {
   constructor(@InjectRepository(Payment) private readonly payments: Repository<Payment>) {}
 
-  createForBooking(bookingId: string, amount: number, method: PaymentMethod = PaymentMethod.UPI) {
+  createForBooking(bookingId: string, amount: number, method: PaymentMethod = PaymentMethod.CASH) {
     return this.payments.save(
       this.payments.create({
         booking: { id: bookingId },
