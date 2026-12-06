@@ -9,7 +9,7 @@ import { useCart } from "@/features/cart/store";
 import { PickupMapPicker } from "@/features/cart/pickup-map-picker";
 import { defaultDate, defaultSlot, pad } from "@/features/cart/pricing";
 import { inr, priceUnitWord } from "@/shared/lib/format";
-import { getExactPosition, locateExactPlace, writeSavedLocation } from "@/shared/lib/geo";
+import { getExactPosition, getQuickPosition, locateExactPlace, writeSavedLocation } from "@/shared/lib/geo";
 import { withBuildingDetails } from "@/shared/lib/format-address";
 
 export type BookableRoom = {
@@ -34,6 +34,7 @@ export type BookableListing = {
   bookable?: boolean;
   status?: string;
   rooms?: BookableRoom[];
+  details?: { key: string; label: string; value: string }[];
 };
 
 function soonSlot() {
@@ -47,9 +48,34 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   const user = useAuth((s) => s.user);
   const addItem = useCart((s) => s.addItem);
   const rooms = listing.rooms ?? [];
+  const servicesRaw = listing.details?.find((item) =>
+    ["servicesoffered", "services_offered"].includes(item.key.replace(/[^a-z]/gi, "").toLowerCase())
+  )?.value ?? "";
+  const pricingRaw = listing.details?.find((item) => item.key === "servicePricing")?.value ?? "";
+  let servicePrices: { name: string; amount: number }[] = [];
+  try {
+    const parsed = JSON.parse(pricingRaw);
+    if (Array.isArray(parsed)) {
+      servicePrices = parsed
+        .filter((item) => item && typeof item.name === "string" && Number(item.amount) > 0)
+        .map((item) => ({ name: item.name.trim(), amount: Number(item.amount) }));
+    }
+  } catch {}
+  if (!servicePrices.length && servicesRaw) {
+    servicePrices = servicesRaw.split(/[,;\n]+/).map((entry) => {
+      const match = entry.trim().match(/^(.*?)\s*₹\s*([\d.]+)$/);
+      return match ? { name: match[1].trim(), amount: Number(match[2]) } : null;
+    }).filter((item): item is { name: string; amount: number } => Boolean(item && item.name && item.amount > 0));
+  }
+  const serviceOptions = servicePrices.length
+    ? servicePrices.map((item) => item.name)
+    : servicesRaw.split(/[,;\n]+/).map((v) => v.trim()).filter(Boolean);
+  const [selectedService, setSelectedService] = useState(serviceOptions[0] ?? "");
+  const selectedServicePrice = servicePrices.find((item) => item.name === selectedService)?.amount;
   const [roomName, setRoomName] = useState(rooms[0]?.name ?? "");
   const selectedRoom = rooms.find((room) => room.name === roomName) ?? rooms[0];
-  const unitPrice = selectedRoom?.rate || listing.unitPrice || (listing.price ? Number(listing.price) : 0);
+  const defaultPrice = selectedServicePrice ?? listing.unitPrice ?? (listing.price ? Number(listing.price) : 0);
+  const unitPrice = selectedRoom?.rate || defaultPrice;
   const canBook = Boolean(listing.bookable && unitPrice > 0);
   const isHotel = listing.categoryId === "hotels";
   const isTour = listing.categoryId === "tours";
@@ -127,6 +153,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
       address: isHotel ? extras?.address || exactAddress() : isTour ? undefined : exactAddress(),
       notes: [
         selectedRoom ? `${selectedRoom.name} · ${selectedRoom.guests} members · ${selectedRoom.available} available` : "",
+        selectedService ? `Selected service: ${selectedService}` : "",
         isHotel ? (hasChildren === "yes" ? `Children: ${Math.max(1, Number(childrenCount) || 1)}` : "Children: none") : "",
         notes,
       ].filter(Boolean).join("\n"),
@@ -158,7 +185,12 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
         setFormError("Add house / building number and the service location first.");
         return;
       }
-      addItem(toCartItem(when));
+      addItem(
+        toCartItem(when, {
+          lat: customerLat ?? undefined,
+          lng: customerLng ?? undefined,
+        }),
+      );
       router.push("/checkout");
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Could not book");
@@ -186,7 +218,10 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   }
 
   async function captureLiveLocation() {
-    const pos = await getExactPosition(15000);
+    const pos = await getExactPosition(12000).catch((error) => {
+      if ((error as { code?: number })?.code === 1) throw error;
+      return getQuickPosition(6000);
+    });
     return applyCoords(pos.coords.latitude, pos.coords.longitude, true);
   }
 
@@ -302,14 +337,25 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
 
   async function detectLocation() {
     setFormError("");
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      setGpsState("idle");
+      setFormError("Location requires HTTPS, or enter house / flat details below.");
+      setPhase("ask");
+      return;
+    }
     setGpsState("detecting");
     setPhase("ask");
     try {
       await captureLiveLocation();
       setGpsState("detected");
-    } catch {
+    } catch (error) {
       setGpsState("idle");
-      setFormError(isStay ? "Turn on location, or enter house / flat details below." : "Turn on location so we can send the vendor to you.");
+      const code = (error as { code?: number })?.code;
+      if (code === 1) {
+        setFormError("Allow location permission in your browser settings, or enter house / flat details below.");
+      } else {
+        setFormError(isStay ? "Turn on location, or enter house / flat details below." : "Turn on location so we can send the vendor to you.");
+      }
       setPhase("ask");
     }
   }
@@ -548,6 +594,22 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   return (
     <div className="mt-5 space-y-4">
       <PriceLine unitPrice={unitPrice} priceUnit={listing.priceUnit} />
+      {!isStay && !isCab && serviceOptions.length > 0 ? (
+        <Field label="Select service offered by this vendor">
+          <select
+            value={selectedService}
+            onChange={(e) => setSelectedService(e.target.value)}
+            className={inputClass}
+          >
+            {serviceOptions.map((service) => (
+              <option key={service} value={service}>{service}</option>
+            ))}
+          </select>
+          <p className="mt-1 text-sm font-semibold text-[var(--text-muted)]">
+            Vendor price: {selectedServicePrice ? inr(selectedServicePrice) : inr(unitPrice)}
+          </p>
+        </Field>
+      ) : null}
 
       {phase === "idle" || phase === "ask" || phase === "locating" ? (
         <>

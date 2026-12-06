@@ -1,24 +1,23 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, RelationId } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { User } from '../../users/entities/user.entity';
 import { Vehicle } from './vehicle.entity';
 
 @Entity({ name: 'cab_trip_schedules' })
 export class CabTripSchedule extends BaseEntity {
-  @Index()
-  @Column({ type: 'uuid' })
-  partnerId!: string;
-
   @ManyToOne(() => User)
-  @JoinColumn({ name: 'partnerId' })
+  @JoinColumn({ name: 'partner_id', referencedColumnName: 'id' })
   partner!: User;
 
-  @Column({ type: 'uuid' })
-  vehicleId!: string;
+  @RelationId((schedule: CabTripSchedule) => schedule.partner)
+  partnerId!: string;
 
   @ManyToOne(() => Vehicle)
-  @JoinColumn({ name: 'vehicleId' })
+  @JoinColumn({ name: 'vehicle_id', referencedColumnName: 'id' })
   vehicle!: Vehicle;
+
+  @RelationId((schedule: CabTripSchedule) => schedule.vehicle)
+  vehicleId!: string;
 
   @Column({ type: 'varchar', length: 160 })
   fromPlace!: string;
@@ -29,6 +28,9 @@ export class CabTripSchedule extends BaseEntity {
   @Index()
   @Column({ type: 'timestamptz' })
   departureAt!: Date;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  arrivalAt!: Date | null;
 
   @Column({ type: 'integer' })
   seatsOffered!: number;

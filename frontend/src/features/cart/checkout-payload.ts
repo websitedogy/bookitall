@@ -1,10 +1,11 @@
 import type { CartItem } from "./store";
+import { toIstIso } from "@/shared/lib/format";
 
 export function toCheckoutItems(items: CartItem[], address?: string) {
   return items.map((item) => ({
     listingId: item.listingId,
     quantity: item.categoryId === "tours" ? item.travelers || item.quantity : item.quantity,
-    scheduledAt: item.scheduledAt,
+    scheduledAt: toIstIso(item.scheduledAt),
     address: item.address || address,
     notes: item.notes,
     details: {

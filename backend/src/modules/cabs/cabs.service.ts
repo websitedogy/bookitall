@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Type } from 'class-transformer';
@@ -6,7 +6,7 @@ import { IsArray, IsNumber, IsOptional, IsString, ValidateNested } from 'class-v
 import { Vehicle } from './entities/vehicle.entity';
 import { PaginationDto } from '../../common/dto/pagination.dto';
 import { User } from '../users/entities/user.entity';
-import { UserRole } from '../../common/enums/user-role.enum';
+import { UserRole, UserStatus, VerificationStatus } from '../../common/enums/user-role.enum';
 
 const CAB_TAX_RATE = 0.05;
 export const CAB_FARE_NOTICE =
@@ -324,7 +324,36 @@ export class CabsService {
     return this.vehicles.find({ where: { partnerId }, order: { createdAt: 'DESC' } });
   }
 
-  create(partnerId: string, dto: UpsertVehicleDto) {
+  async validateCabDriver(driverId: string, partnerId: string): Promise<User> {
+    const driver = await this.users.findOne({ where: { id: driverId } });
+
+    if (!driver) {
+      throw new BadRequestException('Assigned driver account not found');
+    }
+
+    const validRole =
+      driver.id === partnerId
+        ? driver.role === UserRole.PARTNER
+        : driver.role === UserRole.DRIVER;
+
+    if (
+      !validRole ||
+      driver.status !== UserStatus.ACTIVE ||
+      driver.verificationStatus !== VerificationStatus.VERIFIED
+    ) {
+      throw new BadRequestException(
+        'Driver must have an active and verified driver account',
+      );
+    }
+
+    return driver;
+  }
+
+  async create(partnerId: string, dto: UpsertVehicleDto) {
+    if (dto.driverId) {
+      await this.validateCabDriver(dto.driverId, partnerId);
+    }
+
     return this.vehicles.save(
       this.vehicles.create({
         ...dto,
@@ -341,6 +370,10 @@ export class CabsService {
       return await this.users
         .createQueryBuilder('u')
         .where('u.role = :role', { role: UserRole.DRIVER })
+        .andWhere('u.status = :status', { status: UserStatus.ACTIVE })
+        .andWhere('u.verificationStatus = :verificationStatus', {
+          verificationStatus: VerificationStatus.VERIFIED,
+        })
         .andWhere('u.isOnline = true')
         .andWhere('u.lastLatitude IS NOT NULL')
         .andWhere(
@@ -363,7 +396,12 @@ export class CabsService {
         .getMany();
     } catch {
       return this.users.find({
-        where: { role: UserRole.DRIVER, isOnline: true },
+        where: {
+          role: UserRole.DRIVER,
+          status: UserStatus.ACTIVE,
+          verificationStatus: VerificationStatus.VERIFIED,
+          isOnline: true,
+        },
         take: 10,
       });
     }

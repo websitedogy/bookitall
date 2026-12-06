@@ -4,6 +4,8 @@ import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { SupportTicket } from './entities/support-ticket.entity';
 import { SupportMessage } from './entities/support-message.entity';
+import { SubEditorProfile } from './entities/sub-editor-profile.entity';
+import { SubEditorPermission } from './entities/sub-editor-permission.entity';
 import { User } from '../users/entities/user.entity';
 import { Booking } from '../booking-engine/entities/booking.entity';
 import { Payment } from '../payments/entities/payment.entity';
@@ -18,7 +20,7 @@ import { WalletModule } from '../wallet/wallet.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([SupportTicket, SupportMessage, User, Booking, Payment, Payout, VendorListing]),
+    TypeOrmModule.forFeature([SupportTicket, SupportMessage, SubEditorProfile, SubEditorPermission, User, Booking, Payment, Payout, VendorListing]),
     UsersModule,
     BookingEngineModule,
     PayoutModule,

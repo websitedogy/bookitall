@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useAuthHydrated } from "@/features/auth/store";
 import { api, ApiError } from "@/shared/lib/api";
-import { inr } from "@/shared/lib/format";
+import { formatIstDate, formatIstDateTime, inr } from "@/shared/lib/format";
 import type { Booking } from "@/shared/types/catalog";
 import { cn } from "@/shared/lib/cn";
 import { serviceLocationOf, vendorSeesCustomerLocation, customerNameOf, customerPhoneOf, serviceLabelOf, hotelStatusLabel, serviceCanCloseWithCode, CustomerCompletionCode, VendorCompletionForm } from "@/features/booking/components/bookings-list";
@@ -182,7 +182,7 @@ export function BookingDetailPage({ id }: { id: string }) {
         </span>
         <dl className="mt-5 divide-y divide-[var(--border)] text-sm">
           <Row label="Total" value={inr(booking.total)} />
-          {stayIn && stayOut ? <Row label="Stay" value={`${stayIn} → ${stayOut}`} /> : booking.scheduledAt ? <Row label="When" value={new Date(booking.scheduledAt).toLocaleString("en-IN")} /> : null}
+          {stayIn && stayOut ? <Row label="Stay" value={`${stayIn} → ${stayOut}`} /> : booking.scheduledAt ? <Row label="When" value={formatIstDateTime(booking.scheduledAt)} /> : null}
           {isVendorView && customerPhoneOf(booking) ? <Row label="Customer phone" value={customerPhoneOf(booking)} /> : null}
           {booking.details?.guests ? <Row label="Members" value={String(booking.details.guests)} /> : null}
           {booking.details?.children != null ? (
@@ -202,6 +202,12 @@ export function BookingDetailPage({ id }: { id: string }) {
             />
           ) : null}
           {booking.details?.vehicleName ? <Row label="Vehicle" value={String(booking.details.vehicleName)} /> : null}
+          {booking.type === "CAB" && !isVendorView && booking.assignedDriver ? (
+            <>
+              <Row label="Driver" value={booking.assignedDriver.fullName} />
+              <Row label="Driver phone" value={booking.assignedDriver.phone} />
+            </>
+          ) : null}
           {booking.details?.distanceKm != null ? <Row label="Estimated distance" value={`${booking.details.distanceKm} km`} /> : null}
           {booking.details?.fareKind === "estimated" ? <Row label="Fare" value="Estimated" /> : null}
           {!isVendorView && booking.details?.vendorName ? <Row label="Vendor" value={String(booking.details.vendorName)} /> : null}
@@ -311,6 +317,17 @@ export function BookingDetailPage({ id }: { id: string }) {
             Cancel booking
           </button>
         ) : null}
+        {!isVendorView &&
+          booking.status === "COMPLETED" &&
+          booking.type === "CAB" &&
+          booking.details?.specialScheduleType === "cabs" &&
+          booking.details?.specialScheduleId ? (
+            <SpecialCabReview
+              bookingId={booking.id}
+              scheduleId={String(booking.details.specialScheduleId)}
+              token={token}
+            />
+          ) : null}
       </article>
     </div>
   );
@@ -322,5 +339,141 @@ function Row({ label, value }: { label: string; value: string }) {
       <dt className="text-[var(--text-muted)]">{label}</dt>
       <dd className="max-w-[65%] text-right font-medium">{value}</dd>
     </div>
+  );
+}
+
+
+function SpecialCabReview({
+  bookingId,
+  scheduleId,
+  token,
+}: {
+  bookingId: string;
+  scheduleId: string;
+  token: string;
+}) {
+  const [reviews, setReviews] = useState<Array<{
+    id: string;
+    rating: number;
+    comment: string;
+    createdAt: string;
+    customerName?: string;
+  }>>([]);
+  const [average, setAverage] = useState(0);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function loadReviews() {
+    const result = await api<{
+      reviews: typeof reviews;
+      averageRating: number;
+    }>(`/bookings/special-schedule/${scheduleId}/reviews`, { token });
+    setReviews(result.data?.reviews ?? []);
+    setAverage(result.data?.averageRating ?? 0);
+  }
+
+  useEffect(() => {
+    let active = true;
+    api<{ reviews: typeof reviews; averageRating: number }>(
+      `/bookings/special-schedule/${scheduleId}/reviews`,
+      { token },
+    ).then((result) => {
+      if (active) {
+        setReviews(result.data?.reviews ?? []);
+        setAverage(result.data?.averageRating ?? 0);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [scheduleId, token]);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (comment.trim().length < 3) {
+      setMessage("Please write at least 3 characters.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      await api(`/bookings/${bookingId}/reviews`, {
+        method: "POST",
+        token,
+        body: JSON.stringify({ rating, comment: comment.trim() }),
+      });
+      setSubmitted(true);
+      setMessage("Thank you! Your review was submitted.");
+      await loadReviews();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not submit review.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="mt-6 border-t border-slate-200 pt-5">
+      <h2 className="text-lg font-semibold text-slate-900">Driver Reviews</h2>
+      <div className="mt-3 rounded-xl bg-slate-50 p-4 text-center">
+        <p className="text-2xl font-bold text-amber-500">★ {average.toFixed(1)} / 5</p>
+        <p className="text-xs text-slate-500">{reviews.length} customer reviews</p>
+      </div>
+
+      {!submitted ? (
+        <form onSubmit={submit} className="mt-4 space-y-3 rounded-xl border border-slate-200 p-4">
+          <p className="text-sm font-semibold">Rate your driver</p>
+          <div className="flex gap-2" role="group" aria-label="Driver rating">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <button
+                key={index}
+                type="button"
+                onClick={() => setRating(index + 1)}
+                aria-label={`${index + 1} stars`}
+                className={`text-3xl ${index < rating ? "text-amber-500" : "text-slate-300"}`}
+              >
+                ★
+              </button>
+            ))}
+          </div>
+          <textarea
+            required
+            minLength={3}
+            maxLength={1000}
+            rows={3}
+            value={comment}
+            onChange={(event) => setComment(event.target.value)}
+            placeholder="Share your experience with the driver..."
+            className="w-full rounded-xl border border-slate-300 p-3 text-sm"
+          />
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full rounded-full bg-[var(--primary)] py-3 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {busy ? "Submitting..." : "Submit Review"}
+          </button>
+        </form>
+      ) : null}
+
+      {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
+
+      <div className="mt-4 space-y-3">
+        {reviews.map((review) => (
+          <article key={review.id} className="rounded-xl border border-slate-200 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold">{review.customerName || "Customer"}</span>
+              <span className="text-sm text-amber-500">{"★".repeat(Number(review.rating))}</span>
+            </div>
+            <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">{review.comment}</p>
+            <p className="mt-2 text-xs text-slate-400">
+              {review.createdAt ? formatIstDate(review.createdAt) : ""}
+            </p>
+          </article>
+        ))}
+        {!reviews.length ? <p className="text-sm text-slate-500">No reviews yet.</p> : null}
+      </div>
+    </section>
   );
 }

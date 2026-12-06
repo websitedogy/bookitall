@@ -5,18 +5,28 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/shared/lib/api";
 import { useAuth, useAuthHydrated } from "@/features/auth/store";
-import { inr } from "@/shared/lib/format";
+import { formatIstDateTime, inr } from "@/shared/lib/format";
+import { mediaUrl } from "@/shared/lib/stable-image";
 
 type TripSchedule = {
   id: string;
   fromPlace: string;
   toPlace: string;
   departureAt: string;
+  arrivalAt?: string | null;
   seatsOffered: number;
   seatsRemaining: number;
   pricePerSeat: string;
   note: string | null;
-  vehicle: { name: string; category: string; color: string; seats: number } | null;
+  vehicle: {
+    name: string;
+    category: string;
+    color: string;
+    seats: number;
+    driver?: { id: string; fullName: string; avatarUrl: string | null; verificationStatus: string } | null;
+  } | null;
+  partner?: { id: string; fullName: string; avatarUrl: string | null; verificationStatus: string } | null;
+  driverRating?: { average: number | null; count: number } | null;
 };
 
 type TripRequest = {
@@ -28,7 +38,7 @@ type TripRequest = {
 };
 
 function dateTime(value: string) {
-  return new Date(value).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return formatIstDateTime(value);
 }
 
 export function ScheduledCabTrips({ partnerId, vendor, embedded = false }: { partnerId?: string; vendor?: string; embedded?: boolean }) {
@@ -127,13 +137,74 @@ export function ScheduledCabTrips({ partnerId, vendor, embedded = false }: { par
             <article key={trip.id} className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-emerald-100">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-lg font-semibold text-[#12241f]">{trip.fromPlace} <span aria-hidden>→</span> {trip.toPlace}</p>
-                  <p className="mt-1 text-sm text-[#5b6e68]">{dateTime(trip.departureAt)}</p>
+                  <div className="grid grid-cols-[24px_1fr] gap-x-3">
+                    <div className="flex flex-col items-center pt-1">
+                      <span className="h-3 w-3 rounded-full border-[3px] border-emerald-600 bg-white" />
+                      <span className="my-1 min-h-7 w-px bg-emerald-200" />
+                      <span className="h-3 w-3 rounded-full bg-emerald-600 ring-4 ring-emerald-50" />
+                    </div>
+                    <div className="space-y-3">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Pickup · Departure</p>
+                        <p className="text-base font-bold text-[#12241f]">{trip.fromPlace}</p>
+                        <p className="text-sm text-[#5b6e68]">{dateTime(trip.departureAt)}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Destination · Arrival</p>
+                        <p className="text-base font-bold text-[#12241f]">{trip.toPlace}</p>
+                        <p className="text-sm text-[#5b6e68]">{trip.arrivalAt ? dateTime(trip.arrivalAt) : "Arrival time not provided"}</p>
+                      </div>
+                      {trip.arrivalAt ? <p className="text-xs font-semibold text-slate-500">Estimated duration: {Math.floor((new Date(trip.arrivalAt).getTime()-new Date(trip.departureAt).getTime())/3600000)}h {Math.floor(((new Date(trip.arrivalAt).getTime()-new Date(trip.departureAt).getTime())%3600000)/60000)}m</p> : null}
+                    </div>
+                  </div>
                   <p className="mt-1 text-sm text-[#5b6e68]">{trip.vehicle?.name ?? "Cab"} · {trip.vehicle?.category ?? "Vehicle"}</p>
+                  {(() => {
+                    const driver = trip.vehicle?.driver ?? trip.partner;
+                    if (!driver) return null;
+                    const rating = trip.driverRating;
+                    const hasRating = Boolean(rating && rating.count > 0 && rating.average != null);
+                    return (
+                      <div className="mt-4 flex items-center gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3">
+                        {driver.avatarUrl ? (
+                          <img
+                            src={mediaUrl(driver.avatarUrl)}
+                            alt={driver.fullName}
+                            className="h-12 w-12 shrink-0 rounded-full object-cover ring-1 ring-emerald-200"
+                          />
+                        ) : (
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-lg font-bold text-emerald-800">
+                            {driver.fullName?.charAt(0)?.toUpperCase() ?? "D"}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#12241f]">{driver.fullName}</p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs">
+                            {driver.verificationStatus === "VERIFIED" ? (
+                              <span className="font-semibold text-emerald-700">✓ Verified Driver</span>
+                            ) : (
+                              <span className="font-medium text-amber-700">Not Verified</span>
+                            )}
+                            <span className="text-slate-300">·</span>
+                            {hasRating ? (
+                              <span className="inline-flex items-center gap-1 font-semibold text-amber-600">
+                                <span>★</span>
+                                <span>{rating!.average!.toFixed(1)}</span>
+                                <span className="font-normal text-[#5b6e68]">({rating!.count})</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 font-medium text-[#5b6e68]">
+                                <span className="text-amber-500">★</span>
+                                <span>No ratings yet</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
                 <p className="font-semibold text-[#0f7d6e]">{inr(trip.pricePerSeat)} <span className="text-sm font-normal text-[#5b6e68]">/ seat</span></p>
               </div>
-              {trip.note ? <p className="mt-3 text-sm text-[#5b6e68]">{trip.note}</p> : null}
               <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
                 <label className="text-sm font-medium text-[#12241f]">
                   Seats ({trip.seatsRemaining} available)

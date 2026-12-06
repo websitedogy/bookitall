@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/shared/lib/api";
 import { useAuth, useAuthHydrated } from "@/features/auth/store";
-import { inr } from "@/shared/lib/format";
+import { formatIstDateTime, inr } from "@/shared/lib/format";
 
 type GoodsTransportSchedule = {
   id: string;
@@ -22,7 +22,7 @@ type GoodsTransportSchedule = {
 };
 
 function dateTime(value: string) {
-  return new Date(value).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return formatIstDateTime(value);
 }
 
 export function GoodsTransportSpecialSchedules({

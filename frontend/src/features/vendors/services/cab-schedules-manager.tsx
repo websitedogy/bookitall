@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Armchair, ArrowRight, CalendarClock, MapPin, Pencil } from "lucide-react";
 import { api } from "@/shared/lib/api";
 import { useAuth } from "@/features/auth/store";
-import { inr } from "@/shared/lib/format";
+import { formatIstDateTime, inr } from "@/shared/lib/format";
 import type { Vehicle } from "@/shared/types/catalog";
 
 type Schedule = {
@@ -14,6 +14,7 @@ type Schedule = {
   fromPlace: string;
   toPlace: string;
   departureAt: string;
+  arrivalAt: string | null;
   seatsOffered: number;
   seatsRemaining: number;
   pricePerSeat: string;
@@ -33,7 +34,7 @@ type TripRequest = {
 };
 
 function dateTime(value: string) {
-  return new Date(value).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return formatIstDateTime(value);
 }
 
 export function CabSchedulesManager({
@@ -53,9 +54,9 @@ export function CabSchedulesManager({
   const [fromPlace, setFromPlace] = useState("");
   const [toPlace, setToPlace] = useState("");
   const [departureAt, setDepartureAt] = useState("");
+  const [arrivalAt, setArrivalAt] = useState("");
   const [seatsOffered, setSeatsOffered] = useState("1");
   const [pricePerSeat, setPricePerSeat] = useState("");
-  const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -121,16 +122,16 @@ export function CabSchedulesManager({
           fromPlace,
           toPlace,
           departureAt: new Date(departureAt).toISOString(),
+          arrivalAt: new Date(arrivalAt).toISOString(),
           seatsOffered: Number(seatsOffered),
           pricePerSeat: Number(pricePerSeat),
-          ...(note.trim() ? { note: note.trim() } : {}),
         }),
       });
       setFromPlace("");
       setToPlace("");
       setDepartureAt("");
+      setArrivalAt("");
       setPricePerSeat("");
-      setNote("");
       setEditingId("");
       onTabChange("history");
       await refresh();
@@ -165,9 +166,12 @@ export function CabSchedulesManager({
     setDepartureAt(
       `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`,
     );
+    if (schedule.arrivalAt) {
+      const arrival = new Date(schedule.arrivalAt);
+      setArrivalAt(`${arrival.getFullYear()}-${pad(arrival.getMonth()+1)}-${pad(arrival.getDate())}T${pad(arrival.getHours())}:${pad(arrival.getMinutes())}`);
+    } else setArrivalAt("");
     setSeatsOffered(String(schedule.seatsOffered));
     setPricePerSeat(String(schedule.pricePerSeat));
-    setNote(schedule.note ?? "");
     document.getElementById("scheduled-cab-trips")?.scrollIntoView({ behavior: "smooth" });
   }
 
@@ -176,9 +180,9 @@ export function CabSchedulesManager({
     setFromPlace("");
     setToPlace("");
     setDepartureAt("");
+    setArrivalAt("");
     setSeatsOffered("1");
     setPricePerSeat("");
-    setNote("");
   }
 
   async function answerRequest(id: string, status: "ACCEPTED" | "DECLINED") {
@@ -250,6 +254,12 @@ export function CabSchedulesManager({
                   />
                 </label>
                 <label className="text-sm font-semibold text-[var(--ink)]">
+                  Arrival date &amp; time
+                  <input required type="datetime-local" min={departureAt || minimumDeparture} value={arrivalAt}
+                    onChange={(event) => setArrivalAt(event.target.value)}
+                    className="mt-2 h-12 w-full rounded-xl border border-[var(--border)] bg-white px-3 font-normal outline-none focus:border-[var(--primary)]" />
+                </label>
+                <label className="text-sm font-semibold text-[var(--ink)]">
                   Starting place
                   <span className="relative mt-2 block">
                     <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-soft)]" aria-hidden />
@@ -273,10 +283,6 @@ export function CabSchedulesManager({
                 <label className="text-sm font-semibold text-[var(--ink)]">
                   Price per seat (₹)
                   <input required type="number" min="1" max="100000" step="0.01" value={pricePerSeat} onChange={(event) => setPricePerSeat(event.target.value)} className="mt-2 h-12 w-full rounded-xl border border-[var(--border)] bg-white px-3 font-normal outline-none transition focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)]" />
-                </label>
-                <label className="text-sm font-semibold text-[var(--ink)] md:col-span-2">
-                  Trip note <span className="font-normal text-[var(--ink-soft)]">(optional)</span>
-                  <input maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} className="mt-2 h-12 w-full rounded-xl border border-[var(--border)] bg-white px-3 font-normal outline-none transition placeholder:text-slate-400 focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)]" placeholder="Pickup details or luggage information" />
                 </label>
                 <button disabled={busy} className="inline-flex h-10 w-fit items-center justify-center gap-2 justify-self-start rounded-lg bg-[var(--primary)] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[var(--primary-hover)] disabled:cursor-not-allowed disabled:opacity-60 md:col-span-2">
                   {busy ? "Please wait…" : editingId ? "Save Changes" : (

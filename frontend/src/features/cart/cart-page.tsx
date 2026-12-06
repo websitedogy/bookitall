@@ -5,7 +5,7 @@ import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useCart } from "./store";
 import { cartTotals, lineTotal, quantityLabel } from "./pricing";
 import { ListingThumb } from "@/shared/ui/listing-thumb";
-import { inr } from "@/shared/lib/format";
+import { formatIstDateTime, inr } from "@/shared/lib/format";
 
 export function CartPage() {
   const items = useCart((s) => s.items);
@@ -46,7 +46,7 @@ export function CartPage() {
                     <p className="mt-1 text-xs text-[var(--text-muted)]">
                       {item.checkIn && item.checkOut
                         ? `${item.checkIn} → ${item.checkOut}`
-                        : item.scheduledAt?.replace("T", " ")}
+                        : formatIstDateTime(item.scheduledAt)}
                     </p>
                   </div>
                   <button type="button" onClick={() => removeItem(item.key)} className="text-[var(--text-muted)]" aria-label="Remove">

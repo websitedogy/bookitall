@@ -62,6 +62,10 @@ export function getQuickPosition(timeoutMs = 5000): Promise<GeolocationPosition>
     }
 
     navigator.geolocation.getCurrentPosition(resolve, (firstError) => {
+      if (firstError?.code === 1) {
+        reject(firstError);
+        return;
+      }
       navigator.geolocation.getCurrentPosition(resolve, () => reject(firstError), {
         enableHighAccuracy: true,
         timeout: Math.min(4000, timeoutMs),
@@ -84,36 +88,58 @@ export function getExactPosition(timeoutMs = 15000): Promise<GeolocationPosition
 
     let best: GeolocationPosition | null = null;
     let settled = false;
+    let settleTimer: number | null = null;
+
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      navigator.geolocation.clearWatch(watchId);
+    };
 
     const finish = (value: GeolocationPosition | null, error?: GeolocationPositionError | Error) => {
       if (settled) return;
       settled = true;
-      window.clearTimeout(timer);
-      navigator.geolocation.clearWatch(watchId);
+      cleanup();
       if (value) resolve(value);
       else reject(error ?? new Error("Could not read GPS"));
+    };
+
+    const fallbackToQuick = (error?: GeolocationPositionError | Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (best) {
+        resolve(best);
+        return;
+      }
+      if ((error as GeolocationPositionError | undefined)?.code === 1) {
+        reject(error);
+        return;
+      }
+      getQuickPosition(Math.min(8000, timeoutMs)).then(resolve, () =>
+        reject(error ?? new Error("Could not read GPS")),
+      );
     };
 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         if (!best || pos.coords.accuracy < best.coords.accuracy) best = pos;
-        if (pos.coords.accuracy <= 20) finish(pos);
+        if (pos.coords.accuracy <= 20) {
+          finish(pos);
+          return;
+        }
+        // Return the best available fix quickly instead of waiting the full timeout indoors.
+        if (settleTimer === null) {
+          settleTimer = window.setTimeout(() => {
+            if (best) finish(best);
+          }, Math.min(3500, timeoutMs));
+        }
       },
-      (error) => finish(best, error),
-      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 },
+      (error) => fallbackToQuick(error),
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 10_000 },
     );
 
-    const timer = window.setTimeout(() => {
-      if (best) {
-        finish(best);
-        return;
-      }
-      navigator.geolocation.getCurrentPosition(
-        (pos) => finish(pos),
-        (error) => finish(null, error),
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
-      );
-    }, timeoutMs);
+    const timer = window.setTimeout(() => fallbackToQuick(), timeoutMs);
   });
 }
 

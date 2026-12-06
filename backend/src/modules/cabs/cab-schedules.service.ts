@@ -13,6 +13,7 @@ import { Vehicle } from './entities/vehicle.entity';
 import { CabTripSchedule } from './entities/cab-trip-schedule.entity';
 import { CabTripRequest } from './entities/cab-trip-request.entity';
 import { Booking } from '../booking-engine/entities/booking.entity';
+import { BookingReview } from '../booking-engine/entities/booking-review.entity';
 import {
   ListingStatus,
   VendorListing,
@@ -105,8 +106,12 @@ export class CabSchedulesService implements OnModuleInit {
     await this.assertApprovedCabListing(partnerId, vehicle.id);
 
     const departureAt = new Date(dto.departureAt);
+    const arrivalAt = new Date(dto.arrivalAt);
     if (Number.isNaN(departureAt.getTime()) || departureAt.getTime() <= Date.now()) {
       throw new BadRequestException('Departure must be a future date and time.');
+    }
+    if (Number.isNaN(arrivalAt.getTime()) || arrivalAt.getTime() <= departureAt.getTime()) {
+      throw new BadRequestException('Arrival must be after departure.');
     }
     if (dto.seatsOffered > vehicle.seats) {
       throw new BadRequestException(`This vehicle has only ${vehicle.seats} seats.`);
@@ -120,11 +125,12 @@ export class CabSchedulesService implements OnModuleInit {
 
     return this.schedules.save(
       this.schedules.create({
-        partnerId,
-        vehicleId: vehicle.id,
+        partner: { id: partnerId } as any,
+        vehicle,
         fromPlace: dto.fromPlace.trim(),
         toPlace: dto.toPlace.trim(),
         departureAt,
+        arrivalAt,
         seatsOffered: dto.seatsOffered,
         pricePerSeat: dto.pricePerSeat.toFixed(2),
         note: dto.note?.trim() || null,
@@ -155,8 +161,12 @@ export class CabSchedulesService implements OnModuleInit {
     }
     await this.assertApprovedCabListing(partnerId, vehicle.id);
     const departureAt = new Date(dto.departureAt);
+    const arrivalAt = new Date(dto.arrivalAt);
     if (Number.isNaN(departureAt.getTime()) || departureAt.getTime() <= Date.now()) {
       throw new BadRequestException('Departure must be a future date and time.');
+    }
+    if (Number.isNaN(arrivalAt.getTime()) || arrivalAt.getTime() <= departureAt.getTime()) {
+      throw new BadRequestException('Arrival must be after departure.');
     }
     if (dto.seatsOffered > vehicle.seats) {
       throw new BadRequestException(`This vehicle has only ${vehicle.seats} seats.`);
@@ -168,10 +178,11 @@ export class CabSchedulesService implements OnModuleInit {
       throw new BadRequestException('Price per seat cannot exceed ₹1,00,000.');
     }
 
-    schedule.vehicleId = vehicle.id;
+    schedule.vehicle = vehicle;
     schedule.fromPlace = dto.fromPlace.trim();
     schedule.toPlace = dto.toPlace.trim();
     schedule.departureAt = departureAt;
+    schedule.arrivalAt = arrivalAt;
     schedule.seatsOffered = dto.seatsOffered;
     schedule.pricePerSeat = dto.pricePerSeat.toFixed(2);
     schedule.note = dto.note?.trim() || null;
@@ -206,6 +217,8 @@ export class CabSchedulesService implements OnModuleInit {
     const query = this.schedules
       .createQueryBuilder('schedule')
       .leftJoinAndSelect('schedule.vehicle', 'vehicle')
+      .leftJoin('vehicle.driver', 'driver')
+      .addSelect(['driver.id', 'driver.fullName', 'driver.avatarUrl', 'driver.verificationStatus'])
       .where('schedule.status = :status', { status: 'OPEN' })
       .andWhere('schedule.departureAt > :now', { now: new Date() })
       .andWhere('vehicle.isActive = true')
@@ -213,7 +226,7 @@ export class CabSchedulesService implements OnModuleInit {
       .innerJoin(
         VendorListing,
         'listing',
-        'listing.userId = schedule.partnerId AND (listing.catalogId = vehicle.id OR COALESCE((listing.fields ->> \'scheduleVehicleIds\')::jsonb, \'[]\'::jsonb) @> jsonb_build_array(vehicle.id::text))',
+        'listing.userId = schedule.partner_id AND (listing.catalogId = vehicle.id OR COALESCE((listing.fields ->> \'scheduleVehicleIds\')::jsonb, \'[]\'::jsonb) @> jsonb_build_array(vehicle.id::text))',
       )
       .andWhere('listing.category IN (:...categories)', {
         categories: ['cabs', 'public-transport'],
@@ -224,11 +237,12 @@ export class CabSchedulesService implements OnModuleInit {
       .andWhere('listing.deletedAt IS NULL');
     query
       .innerJoin('schedule.partner', 'partner')
+      .addSelect(['partner.id', 'partner.fullName', 'partner.avatarUrl', 'partner.verificationStatus'])
       .andWhere('partner.status = :partnerStatus', {
         partnerStatus: UserStatus.ACTIVE,
       });
     if (partnerId) {
-      query.andWhere('schedule.partnerId = :partnerId', { partnerId });
+      query.andWhere('schedule.partner_id = :partnerId', { partnerId });
     }
     const rows = await query
       .orderBy('schedule.departureAt', 'ASC')
@@ -240,7 +254,7 @@ export class CabSchedulesService implements OnModuleInit {
 
   async listMine(partnerId: string) {
     const rows = await this.schedules.find({
-      where: { partnerId },
+      where: { partner: { id: partnerId } },
       relations: { vehicle: true },
       order: { departureAt: 'ASC' },
       take: 100,
@@ -310,7 +324,7 @@ export class CabSchedulesService implements OnModuleInit {
       .innerJoinAndSelect('request.schedule', 'schedule')
       .innerJoinAndSelect('schedule.vehicle', 'vehicle')
       .innerJoinAndSelect('request.customer', 'customer')
-      .where('schedule.partnerId = :partnerId', { partnerId })
+      .where('schedule.partner_id = :partnerId', { partnerId })
       .orderBy('request.createdAt', 'DESC')
       .take(200)
       .getMany();
@@ -436,6 +450,28 @@ export class CabSchedulesService implements OnModuleInit {
       .groupBy("booking.details ->> 'specialScheduleId'")
       .getRawMany<{ scheduleId: string; seats: string }>();
     const bookedSeats = new Map(booked.map((row) => [row.scheduleId, Number(row.seats)]));
+    const partnerIds = Array.from(new Set(rows.map((row) => row.partnerId).filter(Boolean)));
+    const driverRatings = new Map<string, { average: number | null; count: number }>();
+    if (partnerIds.length) {
+      try {
+        const reviewRows = await this.dataSource
+          .getRepository(BookingReview)
+          .createQueryBuilder('review')
+          .select('review.vendorId', 'vendorId')
+          .addSelect('ROUND(AVG(review.rating)::numeric, 1)', 'averageRating')
+          .addSelect('COUNT(review.id)', 'reviewCount')
+          .where('review.vendorId IN (:...partnerIds)', { partnerIds })
+          .groupBy('review.vendorId')
+          .getRawMany<{ vendorId: string; averageRating: string | null; reviewCount: string }>();
+        for (const row of reviewRows) {
+          const count = Number(row.reviewCount ?? 0);
+          const average = count > 0 && row.averageRating != null ? Number(row.averageRating) : null;
+          driverRatings.set(row.vendorId, { average, count });
+        }
+      } catch {
+        // Leave default empty rating if reviews table is unavailable.
+      }
+    }
     return rows
       .map((schedule) => {
         const status =
@@ -446,6 +482,7 @@ export class CabSchedulesService implements OnModuleInit {
               : schedule.status;
         return {
           ...this.scheduleSummary(schedule, status),
+          driverRating: driverRatings.get(schedule.partnerId) ?? { average: null, count: 0 },
           seatsRemaining: Math.max(
             0,
             schedule.seatsOffered -
@@ -472,6 +509,7 @@ export class CabSchedulesService implements OnModuleInit {
       fromPlace: schedule.fromPlace,
       toPlace: schedule.toPlace,
       departureAt: schedule.departureAt,
+      arrivalAt: schedule.arrivalAt,
       seatsOffered: schedule.seatsOffered,
       pricePerSeat: schedule.pricePerSeat,
       note: schedule.note,
@@ -482,6 +520,22 @@ export class CabSchedulesService implements OnModuleInit {
             category: schedule.vehicle.category,
             color: schedule.vehicle.color,
             seats: schedule.vehicle.seats,
+            driver: schedule.vehicle.driver
+              ? {
+                  id: schedule.vehicle.driver.id,
+                  fullName: schedule.vehicle.driver.fullName,
+                  avatarUrl: schedule.vehicle.driver.avatarUrl,
+                  verificationStatus: schedule.vehicle.driver.verificationStatus,
+                }
+              : null,
+          }
+        : null,
+      partner: schedule.partner
+        ? {
+            id: schedule.partner.id,
+            fullName: schedule.partner.fullName,
+            avatarUrl: schedule.partner.avatarUrl,
+            verificationStatus: schedule.partner.verificationStatus,
           }
         : null,
     };

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Booking, BookingStatusHistory } from './entities/booking.entity';
+import { BookingReview } from './entities/booking-review.entity';
 import { BookingEngineService } from './booking-engine.service';
 import { BookingEngineController } from './booking-engine.controller';
 import { HotelsModule } from '../hotels/hotels.module';
@@ -26,6 +27,7 @@ import { VendorListing } from '../vendor-listings/entities/vendor-listing.entity
     TypeOrmModule.forFeature([
       Booking,
       BookingStatusHistory,
+      BookingReview,
       CabTripRequest,
       CabTripSchedule,
       GoodsTransportSchedule,

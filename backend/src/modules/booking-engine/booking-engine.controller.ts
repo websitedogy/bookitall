@@ -44,14 +44,23 @@ export class BookingEngineController {
     return this.engine.rejectOrder(userId, role, id, dto);
   }
 
-  @Post(':id/complete')
-  complete(
+  @Post(':id/start')
+  start(
     @CurrentUser('id') userId: string,
     @CurrentUser('role') role: string,
     @Param('id') id: string,
     @Body() dto: CompleteBookingDto,
   ) {
-    return this.engine.completeWithCode(userId, role, id, dto.otp);
+    return this.engine.startServiceWithCode(userId, role, id, dto.otp);
+  }
+
+  @Post(':id/complete')
+  complete(
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') role: string,
+    @Param('id') id: string,
+  ) {
+    return this.engine.completeService(userId, role, id);
   }
 
   @Patch(':id/status')
@@ -72,6 +81,26 @@ export class BookingEngineController {
   ) {
     const result = await this.engine.listForUser(userId, role, query.page, query.limit, query.scope ?? 'mine');
     return { data: result.data, meta: paginateMeta(query.page, query.limit, result.total) };
+  }
+
+
+  @Post(':id/reviews')
+  createReview(
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+    @Body() body: { rating: number; comment: string },
+  ) {
+    return this.engine.createReview(userId, id, Number(body.rating), body.comment);
+  }
+
+  @Get('listing/:listingId/reviews')
+  listReviews(@Param('listingId') listingId: string) {
+    return this.engine.listReviews(listingId);
+  }
+
+  @Get('special-schedule/:scheduleId/reviews')
+  listCabScheduleReviews(@Param('scheduleId') scheduleId: string) {
+    return this.engine.listCabScheduleReviews(scheduleId);
   }
 
   @Get(':id')

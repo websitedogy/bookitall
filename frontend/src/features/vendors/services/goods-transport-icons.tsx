@@ -1,84 +1,98 @@
-import { cn } from "@/shared/lib/cn";
 import type { GoodsTransportTypeId } from "./goods-transport-data";
 
-function Tile({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <svg viewBox="0 0 128 128" fill="none" className={cn("h-full w-full", className)} aria-hidden>
-      {children}
-    </svg>
-  );
-}
+const designs: Record<GoodsTransportTypeId, {
+  body: string;
+  light: string;
+  dark: string;
+  bg: string;
+  cab: number;
+  wheels: number[];
+}> = {
+  "tata-ace": {
+    body: "#F59E0B", light: "#FCD34D", dark: "#B45309", bg: "#FEF3C7", cab: 65, wheels: [38, 91],
+  },
+  "mini-lorry": {
+    body: "#EA580C", light: "#FDBA74", dark: "#9A3412", bg: "#FFEDD5", cab: 70, wheels: [36, 94],
+  },
+  "light-truck": {
+    body: "#2563EB", light: "#93C5FD", dark: "#1E40AF", bg: "#DBEAFE", cab: 72, wheels: [35, 96],
+  },
+  "medium-truck": {
+    body: "#4F46E5", light: "#A5B4FC", dark: "#312E81", bg: "#E0E7FF", cab: 76, wheels: [34, 96],
+  },
+  "heavy-truck": {
+    body: "#16A34A", light: "#86EFAC", dark: "#14532D", bg: "#DCFCE7", cab: 79, wheels: [30, 68, 101],
+  },
+  other: {
+    body: "#64748B", light: "#CBD5E1", dark: "#334155", bg: "#F1F5F9", cab: 72, wheels: [38, 94],
+  },
+};
 
-export function GoodsTransportIcon({ id, className = "" }: { id: GoodsTransportTypeId; className?: string }) {
-  if (id === "tata-ace") {
-    return (
-      <Tile className={className}>
-        <rect width="128" height="128" rx="28" fill="#FEF3C7" />
-        <rect x="18" y="54" width="48" height="30" rx="6" fill="#D97706" />
-        <path d="M66 60 H98 L108 84 H66 Z" fill="#F59E0B" />
-        <rect x="74" y="66" width="16" height="10" rx="2" fill="#FEF3C7" />
-        <circle cx="40" cy="92" r="9" fill="#1F2937" />
-        <circle cx="90" cy="92" r="9" fill="#1F2937" />
-      </Tile>
-    );
-  }
-  if (id === "mini-lorry") {
-    return (
-      <Tile className={className}>
-        <rect width="128" height="128" rx="28" fill="#FFEDD5" />
-        <rect x="16" y="48" width="54" height="36" rx="6" fill="#C2410C" />
-        <path d="M70 56 H100 L110 84 H70 Z" fill="#EA580C" />
-        <rect x="80" y="64" width="14" height="10" rx="2" fill="#FFEDD5" />
-        <circle cx="38" cy="94" r="9" fill="#1F2937" />
-        <circle cx="92" cy="94" r="9" fill="#1F2937" />
-      </Tile>
-    );
-  }
-  if (id === "light-truck") {
-    return (
-      <Tile className={className}>
-        <rect width="128" height="128" rx="28" fill="#DBEAFE" />
-        <rect x="14" y="46" width="58" height="38" rx="6" fill="#1D4ED8" />
-        <path d="M72 54 H102 L112 84 H72 Z" fill="#2563EB" />
-        <rect x="82" y="62" width="14" height="12" rx="2" fill="#DBEAFE" />
-        <circle cx="36" cy="94" r="9" fill="#0F172A" />
-        <circle cx="94" cy="94" r="9" fill="#0F172A" />
-      </Tile>
-    );
-  }
-  if (id === "medium-truck") {
-    return (
-      <Tile className={className}>
-        <rect width="128" height="128" rx="28" fill="#E0E7FF" />
-        <rect x="12" y="42" width="64" height="42" rx="6" fill="#4338CA" />
-        <path d="M76 52 H106 L114 84 H76 Z" fill="#4F46E5" />
-        <rect x="84" y="60" width="14" height="12" rx="2" fill="#E0E7FF" />
-        <circle cx="34" cy="96" r="9" fill="#1E1B4B" />
-        <circle cx="96" cy="96" r="9" fill="#1E1B4B" />
-      </Tile>
-    );
-  }
-  if (id === "heavy-truck") {
-    return (
-      <Tile className={className}>
-        <rect width="128" height="128" rx="28" fill="#DCFCE7" />
-        <rect x="10" y="38" width="68" height="46" rx="6" fill="#15803D" />
-        <path d="M78 50 H108 L116 84 H78 Z" fill="#16A34A" />
-        <rect x="86" y="58" width="14" height="12" rx="2" fill="#DCFCE7" />
-        <circle cx="32" cy="96" r="9" fill="#14532D" />
-        <circle cx="70" cy="96" r="8" fill="#14532D" />
-        <circle cx="98" cy="96" r="9" fill="#14532D" />
-      </Tile>
-    );
-  }
+export function GoodsTransportIcon({ id, className = "" }: {
+  id: GoodsTransportTypeId;
+  className?: string;
+}) {
+  const d = designs[id];
+  const gradient = `truck-${id.replace(/[^a-z0-9]/g, "")}`;
+
   return (
-    <Tile className={className}>
-      <rect width="128" height="128" rx="28" fill="#F1F5F9" />
-      <rect x="28" y="40" width="72" height="48" rx="10" fill="#64748B" />
-      <rect x="40" y="52" width="48" height="8" rx="2" fill="#E2E8F0" />
-      <rect x="40" y="66" width="28" height="8" rx="2" fill="#CBD5E1" />
-      <circle cx="48" cy="96" r="8" fill="#0F172A" />
-      <circle cx="84" cy="96" r="8" fill="#0F172A" />
-    </Tile>
+    <svg viewBox="0 0 128 128" fill="none"
+      className={`h-full w-full ${className}`} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${gradient}-body`} x1="20" y1="35" x2="95" y2="95" gradientUnits="userSpaceOnUse">
+          <stop stopColor={d.light}/>
+          <stop offset=".48" stopColor={d.body}/>
+          <stop offset="1" stopColor={d.dark}/>
+        </linearGradient>
+        <linearGradient id={`${gradient}-glass`} x1="75" y1="50" x2="99" y2="76" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF"/>
+          <stop offset=".45" stopColor="#BAE6FD"/>
+          <stop offset="1" stopColor="#64748B"/>
+        </linearGradient>
+        <linearGradient id={`${gradient}-tire`} x1="0" y1="0" x2="0" y2="1">
+          <stop stopColor="#475569"/>
+          <stop offset="1" stopColor="#0F172A"/>
+        </linearGradient>
+        <filter id={`${gradient}-shadow`} x="5" y="15" width="120" height="105" filterUnits="userSpaceOnUse">
+          <feGaussianBlur stdDeviation="4"/>
+        </filter>
+      </defs>
+
+      <rect width="128" height="128" rx="28" fill={d.bg}/>
+      <ellipse cx="65" cy="103" rx="49" ry="6" fill="#0F172A" opacity=".16"
+        filter={`url(#${gradient}-shadow)`}/>
+
+      {/* Cargo body */}
+      <path d="M14 43 Q14 37 20 37 H67 Q72 37 72 43 V84 H14 Z"
+        fill={`url(#${gradient}-body)`}/>
+      <path d="M19 42 H65 V48 H19 Z" fill="white" opacity=".22"/>
+      <path d="M17 51 H69 V79 H17 Z" fill={d.dark} opacity=".12"/>
+      <path d="M20 39 H65" stroke="white" strokeWidth="2" opacity=".45"/>
+
+      {/* Cab */}
+      <path d="M72 52 H91 Q96 52 99 58 L111 83 H72 Z"
+        fill={`url(#${gradient}-body)`}/>
+      <path d="M78 56 H90 Q94 56 96 61 L100 72 H78 Z"
+        fill={`url(#${gradient}-glass)`}/>
+      <path d="M80 58 L91 58 L96 68 H80 Z" fill="white" opacity=".45"/>
+      <path d="M72 52 V83 H109 L111 87 H68 V52 Z" fill={d.dark} opacity=".22"/>
+
+      {/* Bumper and details */}
+      <path d="M14 83 H112 V89 H14 Z" fill={d.dark}/>
+      <path d="M101 77 H110 L114 85 H101 Z" fill="#F8FAFC"/>
+      <rect x="18" y="55" width="3" height="23" rx="1.5" fill="white" opacity=".2"/>
+
+      {/* Wheels */}
+      {d.wheels.map((x) => (
+        <g key={x}>
+          <circle cx={x} cy="91" r="12" fill="#0F172A"/>
+          <circle cx={x} cy="91" r="8.5" fill={`url(#${gradient}-tire)`}/>
+          <circle cx={x} cy="91" r="5.2" fill="#CBD5E1"/>
+          <circle cx={x} cy="91" r="2.5" fill="#64748B"/>
+          <path d={`M${x-5} 85 A8 8 0 0 1 ${x+5} 85`} stroke="white" strokeWidth="1.5" opacity=".45"/>
+        </g>
+      ))}
+      <path d="M18 96 H111" stroke="#0F172A" strokeWidth="2" opacity=".12"/>
+    </svg>
   );
 }

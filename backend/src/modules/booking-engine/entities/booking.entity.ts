@@ -54,6 +54,9 @@ export class Booking extends BaseEntity {
   completionOtp!: string | null;
 
   @Column({ type: 'timestamptz', nullable: true })
+  serviceStartedAt!: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
   completedAt!: Date | null;
 
   @Column({ type: 'timestamptz', nullable: true })

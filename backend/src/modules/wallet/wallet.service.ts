@@ -307,7 +307,7 @@ export class WalletService implements OnModuleInit {
     await this.ensureCreditSchema();
     const wallet = await this.wallets.findOne({
       where: { user: { id: userId } },
-      select: { creditPoints: true },
+      select: { id: true, creditPoints: true },
     });
     return wallet?.creditPoints ?? 0;
   }

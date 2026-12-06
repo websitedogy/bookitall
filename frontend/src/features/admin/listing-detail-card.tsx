@@ -94,6 +94,31 @@ export function AdminListingFields({ listing }: { listing: AdminListing }) {
   return (
     <div className="mt-3 space-y-3">
       <AdminPhotos listing={listing} />
+      {Object.entries({
+        "Driving Licence": listing.documents?.license,
+        "Vehicle RC": listing.documents?.rc,
+        "Insurance": listing.documents?.insurance,
+        "PUC Certificate": listing.documents?.puc,
+        "Permit": listing.documents?.permit,
+      }).some(([, url]) => !!url) ? (
+        <section className="rounded-xl border border-emerald-100 bg-white p-3">
+          <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">Driver / Vehicle Documents</h4>
+          <div className="flex flex-wrap gap-2">
+            {Object.entries({
+              "Driving Licence": listing.documents?.license,
+              "Vehicle RC": listing.documents?.rc,
+              "Insurance": listing.documents?.insurance,
+              "PUC Certificate": listing.documents?.puc,
+              "Permit": listing.documents?.permit,
+            }).filter(([, url]) => !!url).map(([label, url]) => (
+              <a key={label} href={mediaUrl(url!)} target="_blank" rel="noopener noreferrer"
+                className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-100 hover:bg-emerald-100">
+                View {label}
+              </a>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {listing.description ? <p className="text-sm leading-6 text-slate-600">{listing.description}</p> : null}
       {details.length ? (
         <dl className="grid gap-2 sm:grid-cols-2">

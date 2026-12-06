@@ -11,6 +11,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { Booking, BookingStatusHistory } from './entities/booking.entity';
+import { BookingReview } from './entities/booking-review.entity';
 import { BookingStatus, BookingType } from '../../common/enums/booking.enum';
 import { PaymentMethod, PaymentStatus, WalletTransactionReason } from '../../common/enums/finance.enum';
 import { BOOKING_NUMBER_PREFIX, REDIS_KEYS } from '../../common/constants/app.constants';
@@ -25,7 +26,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CheckoutDto, CheckoutItemDto, CreateBookingDto, PayBookingDto } from './dto/booking.dto';
 import { ChargeDetails } from '../payments/payments.service';
-import { UserRole, UserStatus, isPanelRole } from '../../common/enums/user-role.enum';
+import { UserRole, UserStatus, VerificationStatus, isPanelRole } from '../../common/enums/user-role.enum';
 import { NotificationType } from '../../common/enums/notification.enum';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { VendorListingsService } from '../vendor-listings/vendor-listings.service';
@@ -48,6 +49,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @InjectRepository(Booking) private readonly bookings: Repository<Booking>,
     @InjectRepository(BookingStatusHistory) private readonly history: Repository<BookingStatusHistory>,
+    @InjectRepository(BookingReview) private readonly reviews: Repository<BookingReview>,
     @InjectRepository(CabTripSchedule)
     private readonly cabSchedules: Repository<CabTripSchedule>,
     @InjectRepository(CabTripRequest)
@@ -390,26 +392,34 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     return this.present(await this.getById(bookingId), actorId, role);
   }
 
-  async completeWithCode(actorId: string, role: string, bookingId: string, otp: string) {
+  async startServiceWithCode(actorId: string, role: string, bookingId: string, otp: string) {
     const booking = await this.getById(bookingId);
     if (isPanelRole(role) || (booking.partnerId !== actorId && booking.assigneeId !== actorId)) {
-      throw new ForbiddenException('Only the vendor for this booking can close it');
+      throw new ForbiddenException('Only the vendor for this booking can start it');
     }
     if (booking.type === BookingType.HOTEL) {
-      throw new BadRequestException('Hotels close when the guest vacates');
+      throw new BadRequestException('Hotel bookings do not use service OTP');
     }
-    const open = [BookingStatus.CONFIRMED, BookingStatus.ASSIGNED, BookingStatus.IN_PROGRESS];
-    if (!open.includes(booking.status)) {
-      throw new BadRequestException('This service is not open');
+    if (![BookingStatus.CONFIRMED, BookingStatus.ASSIGNED].includes(booking.status)) {
+      throw new BadRequestException('Accept the service before starting it');
     }
-    const given = otp.replace(/\D/g, '');
-    if (!booking.completionOtp) {
-      throw new BadRequestException('Ask the customer to open the booking. The code shows there.');
+    const given = String(otp ?? '').replace(/\\D/g, '');
+    if (!booking.completionOtp || given !== booking.completionOtp) {
+      throw new BadRequestException('Customer OTP is incorrect');
     }
-    if (given !== booking.completionOtp) {
-      throw new BadRequestException('Code is wrong. Ask the customer again.');
+    await this.transition(booking, BookingStatus.IN_PROGRESS, actorId, 'Service started after customer OTP verification');
+    return this.present(await this.getById(bookingId), actorId, role);
+  }
+
+  async completeService(actorId: string, role: string, bookingId: string) {
+    const booking = await this.getById(bookingId);
+    if (isPanelRole(role) || (booking.partnerId !== actorId && booking.assigneeId !== actorId)) {
+      throw new ForbiddenException('Only the vendor for this booking can complete it');
     }
-    await this.transition(booking, BookingStatus.COMPLETED, actorId, 'Closed with customer code');
+    if (booking.type === BookingType.HOTEL || booking.status !== BookingStatus.IN_PROGRESS) {
+      throw new BadRequestException('Start the service before completing it');
+    }
+    await this.transition(booking, BookingStatus.COMPLETED, actorId, 'Service completed');
     await this.settle(booking);
     return this.present(await this.getById(bookingId), actorId, role);
   }
@@ -496,7 +506,35 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     }
     if (isPanelRole(role)) return this.hideCode(booking);
     if (booking.customerId === userId || booking.partnerId === userId || booking.assigneeId === userId) {
-      return this.forViewer(booking, userId, role);
+      const view = this.forViewer(booking, userId, role);
+
+      if (
+        booking.customerId === userId &&
+        booking.type === BookingType.CAB &&
+        booking.assigneeId
+      ) {
+        const driver = await this.users.findById(booking.assigneeId);
+        const validDriverRole =
+          driver?.role === UserRole.DRIVER ||
+          (driver?.role === UserRole.PARTNER && driver.id === booking.partnerId);
+
+        if (
+          driver &&
+          validDriverRole &&
+          driver.status === UserStatus.ACTIVE &&
+          driver.verificationStatus === VerificationStatus.VERIFIED
+        ) {
+          return {
+            ...view,
+            assignedDriver: {
+              fullName: driver.fullName,
+              phone: driver.phone,
+            },
+          };
+        }
+      }
+
+      return view;
     }
     throw new ForbiddenException('Not allowed to view this booking');
   }
@@ -1009,7 +1047,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         assigneeId: null as string | null,
         subtotal,
         tax: this.taxAmount(BookingType.HOTEL, subtotal),
-        scheduledAt: new Date(checkIn),
+        scheduledAt: this.parseIstDate(checkIn),
         lockKey: `${hotel.id}:${room.id}:${checkIn}`,
         details: { ...details, hotelName: hotel.name, roomName: room.name, nights, quantity: rooms },
       };
@@ -1023,7 +1061,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         assigneeId: null as string | null,
         subtotal,
         tax: this.taxAmount(BookingType.TOUR, subtotal),
-        scheduledAt: details.travelDate ? new Date(String(details.travelDate)) : null,
+        scheduledAt: details.travelDate ? this.parseIstDate(details.travelDate) : null,
         lockKey: `${tour.id}:${String(details.travelDate ?? '')}`,
         details: { ...details, tourName: tour.name, travelers, quantity: travelers },
       };
@@ -1043,13 +1081,32 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         ? Number(vehicle.baseFare) + distanceKm * Number(vehicle.perKmRate)
         : Number(vehicle.baseFare);
       const nearby = hasRoute ? await this.cabs.nearbyDrivers(pickupLat, pickupLng) : [];
-      const assigneeId = vehicle.driverId ?? nearby[0]?.id ?? null;
+      let assigneeId: string | null = null;
+
+      if (vehicle.driverId) {
+        const assignedDriver = await this.users.findById(vehicle.driverId);
+        const validRole =
+          assignedDriver?.id === vehicle.partnerId
+            ? assignedDriver.role === UserRole.PARTNER
+            : assignedDriver?.role === UserRole.DRIVER;
+
+        if (
+          assignedDriver &&
+          validRole &&
+          assignedDriver.status === UserStatus.ACTIVE &&
+          assignedDriver.verificationStatus === VerificationStatus.VERIFIED
+        ) {
+          assigneeId = assignedDriver.id;
+        }
+      } else {
+        assigneeId = nearby[0]?.id ?? null;
+      }
       return {
         partnerId: vehicle.partnerId,
         assigneeId,
         subtotal: Number(subtotal.toFixed(2)),
         tax: this.taxAmount(BookingType.CAB, subtotal),
-        scheduledAt: details.scheduledAt ? new Date(String(details.scheduledAt)) : new Date(),
+        scheduledAt: details.scheduledAt ? this.parseIstDate(details.scheduledAt) : new Date(),
         lockKey: `${vehicle.id}:${String(details.scheduledAt ?? details.pickupAddress ?? '')}`,
         details: {
           ...details,
@@ -1066,7 +1123,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       assigneeId: details.technicianId ? String(details.technicianId) : null,
       subtotal,
       tax: this.taxAmount(BookingType.HOME_SERVICE, subtotal),
-      scheduledAt: details.scheduledAt ? new Date(String(details.scheduledAt)) : new Date(),
+      scheduledAt: details.scheduledAt ? this.parseIstDate(details.scheduledAt) : new Date(),
       lockKey: `${service.id}:${String(details.scheduledAt ?? '')}`,
       details: { ...details, serviceName: service.name, category: service.category, quantity },
     };
@@ -1086,7 +1143,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     }
     let scheduledAt = new Date();
     if (tripType === 'schedule') {
-      scheduledAt = new Date(String(details.scheduledAt ?? ''));
+      scheduledAt = this.parseIstDate(details.scheduledAt);
       if (Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() < Date.now() - 60_000) {
         throw new BadRequestException('Choose a future date and time');
       }
@@ -1159,7 +1216,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         assigneeId: null as string | null,
         subtotal,
         tax: this.taxAmount(BookingType.HOTEL, subtotal),
-        scheduledAt: new Date(checkIn),
+        scheduledAt: this.parseIstDate(checkIn),
         lockKey: `${listing.id}:${checkIn}`,
         details: {
           ...meta,
@@ -1180,7 +1237,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         assigneeId: null as string | null,
         subtotal,
         tax: this.taxAmount(BookingType.TOUR, subtotal),
-        scheduledAt: details.travelDate ? new Date(String(details.travelDate)) : null,
+        scheduledAt: details.travelDate ? this.parseIstDate(details.travelDate) : null,
         lockKey: `${listing.id}:${String(details.travelDate ?? '')}`,
         details: { ...meta, tourName: listing.title, travelers, quantity: travelers },
       };
@@ -1200,7 +1257,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         assigneeId: null as string | null,
         subtotal,
         tax: this.taxAmount(BookingType.CAB, subtotal),
-        scheduledAt: details.scheduledAt ? new Date(String(details.scheduledAt)) : new Date(),
+        scheduledAt: details.scheduledAt ? this.parseIstDate(details.scheduledAt) : new Date(),
         lockKey: `${listing.id}:${String(details.scheduledAt ?? details.pickupAddress ?? '')}`,
         details: { ...meta, vehicleName: listing.title, distanceKm: Number(distanceKm.toFixed(2)), quantity },
       };
@@ -1212,7 +1269,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       assigneeId: details.technicianId ? String(details.technicianId) : null,
       subtotal,
       tax: this.taxAmount(BookingType.HOME_SERVICE, subtotal),
-      scheduledAt: details.scheduledAt ? new Date(String(details.scheduledAt)) : new Date(),
+      scheduledAt: details.scheduledAt ? this.parseIstDate(details.scheduledAt) : new Date(),
       lockKey: `${listing.id}:${String(details.scheduledAt ?? '')}`,
       details: { ...meta, serviceName: listing.title, category: listing.category, quantity },
     };
@@ -1303,6 +1360,9 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         Object.assign(booking, current);
       });
     } else {
+      if (to === BookingStatus.IN_PROGRESS && booking.type !== BookingType.HOTEL) {
+        booking.serviceStartedAt = new Date();
+      }
       booking.status = to;
       await this.bookings.save(booking);
       await this.addHistory(booking.id, from, to, actorId, note);
@@ -1473,8 +1533,99 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+
+  async createReview(customerId: string, bookingId: string, rating: number, comment: string) {
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      throw new BadRequestException('Rating must be between 1 and 5');
+    }
+    const booking = await this.getById(bookingId);
+    if (booking.customerId !== customerId) throw new ForbiddenException('Only the booking customer can review');
+    if (booking.status !== BookingStatus.COMPLETED) throw new BadRequestException('Only completed bookings can be reviewed');
+    if (booking.type === BookingType.HOTEL) throw new BadRequestException('Hotel reviews are not enabled in this flow');
+    const isSpecialCab =
+      booking.type === BookingType.CAB &&
+      booking.details?.specialScheduleType === 'cabs';
+
+    const listingId = isSpecialCab
+      ? String(booking.details?.specialScheduleId ?? '')
+      : String(booking.details?.listingId ?? '');
+
+    if (!listingId || !booking.partnerId) {
+      throw new BadRequestException('This booking cannot be reviewed');
+    }
+    const existing = await this.reviews.findOne({ where: { bookingId } });
+    if (existing) throw new ConflictException('This booking has already been reviewed');
+    const review = this.reviews.create({
+      bookingId, listingId, customerId, vendorId: booking.partnerId,
+      rating, comment: String(comment ?? '').trim().slice(0, 1000),
+    });
+    try {
+      return await this.reviews.save(review);
+    } catch (error) {
+      if ((error as { code?: string })?.code === '23505') {
+        throw new ConflictException('This booking has already been reviewed');
+      }
+      throw error;
+    }
+  }
+
+  async listCabScheduleReviews(scheduleId: string) {
+    const rows = await this.reviews
+      .createQueryBuilder('review')
+      .leftJoin('users', 'customer', 'customer.id = review.customer_id')
+      .select([
+        'review.id AS id',
+        'review.rating AS rating',
+        'review.comment AS comment',
+        'review.created_at AS "createdAt"',
+        'customer.full_name AS "customerName"',
+        'customer.avatar_url AS "customerAvatar"',
+      ])
+      .where('review.listing_id = :scheduleId', { scheduleId })
+      .orderBy('review.created_at', 'DESC')
+      .getRawMany();
+
+    const count = rows.length;
+    const averageRating = count
+      ? Number((rows.reduce((sum, row) => sum + Number(row.rating), 0) / count).toFixed(1))
+      : 0;
+
+    return { reviews: rows, count, averageRating };
+  }
+
+  async listReviews(listingId: string) {
+    const rows = await this.reviews.find({
+      where: { listingId },
+      order: { createdAt: 'DESC' },
+    });
+    const count = rows.length;
+    const averageRating = count
+      ? Number((rows.reduce((sum, row) => sum + row.rating, 0) / count).toFixed(1))
+      : 0;
+    return { reviews: rows, count, averageRating };
+  }
+
+  private parseIstDate(value: unknown): Date {
+    const raw = String(value ?? '').trim();
+    if (!raw) return new Date(NaN);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      return new Date(`${raw}T00:00:00+05:30`);
+    }
+    if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(raw)) {
+      return new Date(`${raw.replace(' ', 'T')}+05:30`);
+    }
+    return new Date(raw);
+  }
+
   private nextNumber() {
-    const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const day = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+      .format(new Date())
+      .replace(/-/g, '');
     const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
     return `${BOOKING_NUMBER_PREFIX}-${day}-${rand}`;
   }

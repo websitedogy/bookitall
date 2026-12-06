@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { ArrowLeft, LocateFixed, MapPin, Plus, X } from "lucide-react";
 import { api } from "@/shared/lib/api";
 import { useAuth } from "@/features/auth/store";
-import { inr } from "@/shared/lib/format";
+import { formatIstDateTime, inr, toIstIso } from "@/shared/lib/format";
 import {
   getExactPosition,
   getQuickPosition,
@@ -244,7 +244,7 @@ export function CabBookingFlow() {
             fareClass: selected.fareClass,
             ...(selected.vehicleId ? { vehicleId: selected.vehicleId } : {}),
             tripType,
-            ...(tripType === "schedule" ? { scheduledAt } : {}),
+            ...(tripType === "schedule" ? { scheduledAt: toIstIso(scheduledAt) } : {}),
             pickupLat: pickup.lat,
             pickupLng: pickup.lng,
             dropLat: drop.lat,
@@ -503,7 +503,7 @@ export function CabBookingFlow() {
             <FareRow label="Estimated distance" value={`${quote.distanceKm} km`} />
             <FareRow label="Estimated duration" value={`${quote.durationMinutes} min`} />
             <FareRow label="Vehicle" value={`${selected.name} · ${selected.seats} seats`} />
-            <FareRow label="Trip" value={tripType === "now" ? "Ride Now" : `Scheduled · ${new Date(scheduledAt).toLocaleString("en-IN")}`} />
+            <FareRow label="Trip" value={tripType === "now" ? "Ride Now" : `Scheduled · ${formatIstDateTime(scheduledAt)}`} />
             <FareRow label="Base fare" value={inr(selected.baseFare)} />
             <FareRow label="Distance charge" value={inr(selected.distanceCharge)} />
             {selected.timeCharge > 0 ? <FareRow label="Time charge" value={inr(selected.timeCharge)} /> : null}

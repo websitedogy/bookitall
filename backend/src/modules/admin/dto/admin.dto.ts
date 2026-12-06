@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsBoolean, IsEmail, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsEnum, IsInt, IsOptional, IsObject, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { PaginationDto } from '../../../common/dto/pagination.dto';
 import { UserRole, UserStatus } from '../../../common/enums/user-role.enum';
 import { BookingStatus } from '../../../common/enums/booking.enum';
@@ -196,4 +196,10 @@ export class ProcessPayoutBodyDto {
   @Type(() => Boolean)
   @IsBoolean()
   approve!: boolean;
+}
+
+
+export class SetSubEditorPermissionsDto {
+  @IsObject()
+  permissions!: Record<string, boolean>;
 }

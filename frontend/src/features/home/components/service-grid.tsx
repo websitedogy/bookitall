@@ -73,7 +73,7 @@ export function ServiceGrid({
                         className="h-full w-full scale-[1.35] object-contain transition-transform duration-300 group-hover:scale-[1.42]"
                       />
                     </span>
-                    <span className="mt-2 flex min-h-9 w-full items-center justify-center rounded-full bg-[#f2f6fc] px-2 text-[13px] font-bold leading-tight text-[#102b4c] sm:text-[15px] md:min-h-10 md:text-[18px]">
+                    <span className="mt-2 flex min-h-9 w-full items-center justify-center rounded-full bg-[#f2f6fc] px-2 text-[14px] font-bold leading-tight text-[#102b4c] sm:text-[16px] md:min-h-10 md:text-[18px]">
                       {service.name}
                     </span>
                   </>

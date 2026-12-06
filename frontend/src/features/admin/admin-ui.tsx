@@ -484,6 +484,7 @@ export type AdminMenuItem = {
   label: string;
   icon: LucideIcon;
   superOnly?: boolean;
+  permission?: string;
   artId?: string;
   count: (data: DashboardCounts) => number | string;
 };
@@ -503,16 +504,16 @@ export const ADMIN_MENU: AdminMenuSection[] = [
     id: "catalog",
     label: "Catalog",
     items: [
-      { href: "/admin/services", label: "Service management", icon: Layers, count: (data) => menuCount(data.services?.enabled) },
-      { href: "/admin/banners", label: "Hero images", icon: Images, count: () => "" },
+      { href: "/admin/services", label: "Service management", icon: Layers, permission: "services.view", count: (data) => menuCount(data.services?.enabled) },
+      { href: "/admin/banners", label: "Hero images", icon: Images, permission: "banners.view", count: () => "" },
     ],
   },
   {
     id: "people",
     label: "People",
     items: [
-      { href: "/admin/users", label: "All users", icon: Users, count: (data) => menuCount(data.management.users) },
-      { href: "/admin/customers", label: "Customers", icon: Users, count: (data) => menuCount(data.customers.total) },
+      { href: "/admin/users", label: "All users", icon: Users, permission: "users.view", count: (data) => menuCount(data.management.users) },
+      { href: "/admin/customers", label: "Customers", icon: Users, superOnly: true, count: (data) => menuCount(data.customers.total) },
       { href: "/admin/staff", label: "Sub editors", icon: UserCog, superOnly: true, count: (data) => menuCount(data.management.staff) },
     ],
   },
@@ -520,33 +521,33 @@ export const ADMIN_MENU: AdminMenuSection[] = [
     id: "money",
     label: "Money",
     items: [
-      { href: "/admin/payments", label: "Pending payments", icon: CreditCard, superOnly: true, count: (data) => menuCount(data.management.pendingPayments) },
-      { href: "/admin/settlements", label: "Settlements", icon: Wallet, superOnly: true, count: (data) => menuCount(data.management.pendingPayouts) },
+      { href: "/admin/payments", label: "Pending payments", icon: CreditCard, permission: "payments.view", count: (data) => menuCount(data.management.pendingPayments) },
+      { href: "/admin/settlements", label: "Settlements", icon: Wallet, permission: "payouts.view", count: (data) => menuCount(data.management.pendingPayouts) },
     ],
   },
   {
     id: "support",
     label: "Support",
-    items: [{ href: "/admin/support", label: "User support", icon: Headphones, count: (data) => menuCount(data.management.openTickets) }],
+    items: [{ href: "/admin/support", label: "User support", icon: Headphones, permission: "support.view", count: (data) => menuCount(data.management.openTickets) }],
   },
   {
     id: "vendors",
     label: "Vendors",
     items: [
-      { href: "/admin/vendors?bucket=pending", label: "Pending vendors", icon: ClipboardList, count: (data) => menuCount(data.vendors.pending) },
-      { href: "/admin/vendors?bucket=active", label: "Active vendors", icon: Store, count: (data) => menuCount(data.vendors.active) },
-      { href: "/admin/vendors?bucket=low-credits", label: "Low credits (<5)", icon: Coins, count: (data) => menuCount(data.vendors.lowCredits) },
+      { href: "/admin/vendors?bucket=pending", label: "Pending vendors", icon: ClipboardList, superOnly: true, count: (data) => menuCount(data.vendors.pending) },
+      { href: "/admin/vendors?bucket=active", label: "Active vendors", icon: Store, superOnly: true, count: (data) => menuCount(data.vendors.active) },
+      { href: "/admin/vendors?bucket=low-credits", label: "Low credits (<5)", icon: Coins, superOnly: true, count: (data) => menuCount(data.vendors.lowCredits) },
       { href: "/admin/finance", label: "Credit rules", icon: Coins, superOnly: true, count: () => "" },
-      { href: "/admin/vendors?bucket=rejected", label: "Disabled vendors", icon: Ban, count: (data) => menuCount(data.vendors.rejected) },
-      { href: "/admin/vendors?bucket=blocked", label: "Blocked vendors", icon: BadgeCheck, count: (data) => menuCount(data.vendors.blocked) },
+      { href: "/admin/vendors?bucket=rejected", label: "Disabled vendors", icon: Ban, superOnly: true, count: (data) => menuCount(data.vendors.rejected) },
+      { href: "/admin/vendors?bucket=blocked", label: "Blocked vendors", icon: BadgeCheck, superOnly: true, count: (data) => menuCount(data.vendors.blocked) },
     ],
   },
   {
     id: "posts",
     label: "Posts",
     items: [
-      { href: "/admin/listings", label: "Pending posts", icon: FileCheck, count: (data) => menuCount(data.vendors.pendingPosts) },
-      { href: "/admin/listings?status=REJECTED", label: "Rejected posts", icon: Ban, count: (data) => menuCount(data.vendors.rejectedPosts) },
+      { href: "/admin/listings", label: "Pending posts", icon: FileCheck, permission: "listings.view", count: (data) => menuCount(data.vendors.pendingPosts) },
+      { href: "/admin/listings?status=REJECTED", label: "Rejected posts", icon: Ban, permission: "listings.view", count: (data) => menuCount(data.vendors.rejectedPosts) },
     ],
   },
   {
@@ -557,6 +558,7 @@ export const ADMIN_MENU: AdminMenuSection[] = [
       label: service.name,
       icon: Store,
       artId: service.id,
+      permission: "listings.view",
       count: (data: DashboardCounts) => data.vendors.categories.find((row) => row.id === service.id)?.count ?? 0,
     })),
   },
@@ -564,21 +566,28 @@ export const ADMIN_MENU: AdminMenuSection[] = [
     id: "orders",
     label: "Orders",
     items: [
-      { href: "/admin/bookings", label: "Orders", icon: CalendarCheck, count: (data) => menuCount(data.orders?.total) },
-      { href: "/admin/bookings?bucket=pending", label: "Pending orders", icon: ClipboardList, count: (data) => menuCount(data.orders?.pending) },
-      { href: "/admin/bookings?bucket=approved", label: "Approved", icon: CheckCircle2, count: (data) => menuCount(data.orders?.approved) },
-      { href: "/admin/bookings?bucket=rejected", label: "Rejected", icon: Ban, count: (data) => menuCount(data.orders?.rejected) },
-      { href: "/admin/bookings?bucket=working", label: "Processing", icon: Wrench, count: (data) => menuCount(data.orders?.processing) },
-      { href: "/admin/bookings?bucket=worked", label: "Worked", icon: CheckCircle2, count: (data) => menuCount(data.customers.worked) },
-      { href: "/admin/bookings?bucket=scheduled", label: "Scheduled", icon: CalendarClock, count: (data) => menuCount(data.customers.scheduled) },
-      { href: "/admin/special-schedules", label: "Special Schedule", icon: CalendarClock, count: () => "" },
+      { href: "/admin/bookings", label: "Orders", icon: CalendarCheck, permission: "bookings.view", count: (data) => menuCount(data.orders?.total) },
+      { href: "/admin/bookings?bucket=pending", label: "Pending orders", icon: ClipboardList, permission: "bookings.view", count: (data) => menuCount(data.orders?.pending) },
+      { href: "/admin/bookings?bucket=approved", label: "Approved", icon: CheckCircle2, permission: "bookings.view", count: (data) => menuCount(data.orders?.approved) },
+      { href: "/admin/bookings?bucket=rejected", label: "Rejected", icon: Ban, permission: "bookings.view", count: (data) => menuCount(data.orders?.rejected) },
+      { href: "/admin/bookings?bucket=working", label: "Processing", icon: Wrench, permission: "bookings.view", count: (data) => menuCount(data.orders?.processing) },
+      { href: "/admin/bookings?bucket=worked", label: "Worked", icon: CheckCircle2, permission: "bookings.view", count: (data) => menuCount(data.customers.worked) },
+      { href: "/admin/bookings?bucket=scheduled", label: "Scheduled", icon: CalendarClock, permission: "bookings.view", count: (data) => menuCount(data.customers.scheduled) },
+      { href: "/admin/special-schedules", label: "Special Schedule", icon: CalendarClock, permission: "schedules.view", count: () => "" },
     ],
   },
 ];
 
-export function visibleAdminMenu(superAdmin: boolean) {
+export function visibleAdminMenu(
+  superAdmin: boolean,
+  permissions: string[] = [],
+) {
   return ADMIN_MENU.map((section) => ({
     ...section,
-    items: section.items.filter((item) => superAdmin || !item.superOnly),
+    items: section.items.filter((item) => {
+      if (superAdmin) return true;
+      if (item.superOnly) return false;
+      return !!item.permission && permissions.includes(item.permission);
+    }),
   })).filter((section) => section.items.length > 0);
 }

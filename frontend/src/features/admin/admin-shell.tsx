@@ -26,10 +26,14 @@ function isActive(pathname: string, search: URLSearchParams, href: string) {
   return true;
 }
 
-function NavLinks({ onClick, superAdmin }: { onClick?: () => void; superAdmin: boolean }) {
+function NavLinks({ onClick, superAdmin, permissions }: {
+  onClick?: () => void;
+  superAdmin: boolean;
+  permissions: string[];
+}) {
   const pathname = usePathname();
   const search = useSearchParams();
-  const sections = visibleAdminMenu(superAdmin);
+  const sections = visibleAdminMenu(superAdmin, permissions);
   const overviewActive = isActive(pathname, search, "/admin");
   return (
     <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
@@ -80,6 +84,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const user = useAdminAuth((s) => s.user);
   const logout = useAdminAuth((s) => s.logout);
   const token = useAdminAuth((s) => s.accessToken);
+  const permissions = useAdminAuth((s) => s.permissions);
+  const setPermissions = useAdminAuth((s) => s.setPermissions);
   const updateUser = useAdminAuth((s) => s.updateUser);
   const router = useRouter();
   const ready = useAdminAuthHydrated();
@@ -99,10 +105,84 @@ export function AdminShell({ children }: { children: ReactNode }) {
       .catch(() => undefined);
   }, [token, user?.id, updateUser]);
 
+  useEffect(() => {
+    if (!ready || !user) return;
+
+    if (isSuperAdmin(user.role)) {
+      setPermissions([]);
+      return;
+    }
+
+    if (!token) {
+      setPermissions([]);
+      return;
+    }
+
+    let live = true;
+    setPermissions(null);
+
+    api<{ permissions: Record<string, boolean> }>("/admin/my-permissions", { token })
+      .then((res) => {
+        if (!live) return;
+        const granted = Object.entries(res.data?.permissions ?? {})
+          .filter(([, allowed]) => allowed === true)
+          .map(([key]) => key);
+        setPermissions(granted);
+      })
+      .catch(() => {
+        if (live) setPermissions([]);
+      });
+
+    return () => {
+      live = false;
+    };
+  }, [ready, user?.id, user?.role, token, setPermissions]);
+
   if (!ready || !user || !isPanelRole(user.role)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f3f8f5] text-sm text-slate-500">
         Opening admin…
+      </div>
+    );
+  }
+
+  if (!isSuperAdmin(user.role) && permissions === null) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f3f8f5] text-sm text-slate-500">
+        Loading your permissions…
+      </div>
+    );
+  }
+
+  const requiredPermission =
+    pathname === "/admin" ? "dashboard.view" :
+    pathname.startsWith("/admin/services") ? "services.view" :
+    pathname.startsWith("/admin/banners") ? "banners.view" :
+    pathname === "/admin/users" ? "users.view" :
+    pathname.startsWith("/admin/users/") ? "users.view_details" :
+    pathname.startsWith("/admin/payments") ? "payments.view" :
+    pathname.startsWith("/admin/settlements") ? "payouts.view" :
+    pathname.startsWith("/admin/support") ? "support.view" :
+    pathname.startsWith("/admin/listings") ? "listings.view" :
+    pathname.startsWith("/admin/bookings") ? "bookings.view" :
+    pathname.startsWith("/admin/special-schedules") ? "schedules.view" :
+    null;
+
+  const pageAllowed = isSuperAdmin(user.role) ||
+    (!!requiredPermission && (permissions ?? []).includes(requiredPermission));
+
+  if (!pageAllowed) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f3f8f5] px-4 text-center">
+        <h1 className="text-lg font-semibold text-slate-900">Access restricted</h1>
+        <p className="text-sm text-slate-600">You do not have permission to open this page. Contact your administrator.</p>
+        <button
+          type="button"
+          onClick={() => router.replace("/admin")}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white"
+        >
+          Back to dashboard
+        </button>
       </div>
     );
   }
@@ -152,7 +232,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-[#f3f8f5] text-slate-900">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[260px] flex-col bg-[#0f172a] text-slate-200 lg:flex">
         <div className="shrink-0 border-b border-white/10 px-5 py-5">{brand}</div>
-        <NavLinks superAdmin={isSuperAdmin(user.role)} />
+        <NavLinks superAdmin={isSuperAdmin(user.role)} permissions={permissions ?? []} />
         <div className="shrink-0 border-t border-white/10 p-4">{account}</div>
       </aside>
 
@@ -166,7 +246,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <NavLinks superAdmin={isSuperAdmin(user.role)} onClick={() => setOpen(false)} />
+            <NavLinks superAdmin={isSuperAdmin(user.role)} permissions={permissions ?? []} onClick={() => setOpen(false)} />
             <div className="border-t border-white/10 p-4">{account}</div>
           </aside>
         </div>

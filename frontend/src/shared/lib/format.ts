@@ -29,3 +29,42 @@ export function inr(value: string | number) {
 export function stars(value: string | number) {
   return Number(value).toFixed(1);
 }
+
+const IST_TIME_ZONE = "Asia/Kolkata";
+
+export function toIstIso(value?: string | null) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return `${raw}T00:00:00+05:30`;
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(raw)) {
+    return `${raw.replace(" ", "T")}+05:30`;
+  }
+  return raw;
+}
+
+export function formatIstDateTime(value?: string | null) {
+  if (!value) return "";
+  const date = new Date(toIstIso(value) ?? value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: IST_TIME_ZONE,
+  }).format(date);
+}
+
+export function formatIstDate(value?: string | null) {
+  if (!value) return "";
+  const date = new Date(toIstIso(value) ?? value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: IST_TIME_ZONE,
+  }).format(date);
+}

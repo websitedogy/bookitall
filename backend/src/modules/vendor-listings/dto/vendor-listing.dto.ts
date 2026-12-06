@@ -112,7 +112,6 @@ export class VendorListingBodyDto {
   @FormString() nightCharge?: string;
   @FormString() driverAllowance?: string;
   @FormString() drivingExperience?: string;
-  @FormString() driverVerification?: string;
   @FormString() documents?: string;
   @FormString() bookingMode?: string;
   @FormString() advanceNotice?: string;

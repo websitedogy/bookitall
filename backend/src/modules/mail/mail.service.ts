@@ -63,7 +63,7 @@ export class MailService {
           <p><strong>Booking Number:</strong> ${bookingDetails.bookingNumber}</p>
           <p><strong>Service:</strong> ${bookingDetails.serviceName}</p>
           <p><strong>Total Amount:</strong> ₹${bookingDetails.total}</p>
-          ${bookingDetails.scheduledAt ? `<p><strong>Scheduled Date:</strong> ${new Date(bookingDetails.scheduledAt).toLocaleDateString()}</p>` : ''}
+          ${bookingDetails.scheduledAt ? `<p><strong>Scheduled Date:</strong> ${new Date(bookingDetails.scheduledAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })}</p>` : ''}
         </div>
         <p>Thank you for choosing BookItAll!</p>
         <p style="color: #666; font-size: 12px;">This is an automated email. Please do not reply.</p>

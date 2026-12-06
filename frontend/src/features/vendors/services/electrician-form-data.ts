@@ -11,6 +11,21 @@ export const ELECTRICIAN_SERVICES = [
   "Other",
 ] as const;
 
+// Indicative starting prices in INR. Final quote depends on work and materials.
+export const ELECTRICIAN_SERVICE_PRICING = {
+  "House Wiring": { unit: "per point", startingPrice: 150 },
+  "Fan Installation / Repair": { unit: "per fan", startingPrice: 199 },
+  "Light Installation / Repair": { unit: "per light", startingPrice: 149 },
+  "Switch / Socket": { unit: "per switch/socket", startingPrice: 99 },
+  "MCB / Fuse": { unit: "per unit", startingPrice: 199 },
+  "Inverter Wiring": { unit: "per connection", startingPrice: 299 },
+  "Motor Work": { unit: "per visit", startingPrice: 299 },
+  "New Installation": { unit: "per point", startingPrice: 199 },
+  "Repair & Maintenance": { unit: "per visit", startingPrice: 199 },
+  "Other": { unit: "inspection required", startingPrice: 149 },
+} as const;
+
+
 export const PLUMBER_SERVICES = [
   "Leakage Repair",
   "Tap Repair / Replacement",

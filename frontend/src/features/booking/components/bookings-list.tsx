@@ -5,7 +5,7 @@ import Link from "next/link";
 import { MapPinned, Star } from "lucide-react";
 import { api, ApiError } from "@/shared/lib/api";
 import { useAuth } from "@/features/auth/store";
-import { inr } from "@/shared/lib/format";
+import { formatIstDateTime, inr } from "@/shared/lib/format";
 import type { Booking } from "@/shared/types/catalog";
 import { VendorRejectPanel } from "@/features/vendors/my-orders/vendor-reject-panel";
 import { VendorRouteMap } from "@/features/vendors/my-orders/vendor-route-map";
@@ -50,7 +50,9 @@ export function stayDatesOf(booking: Booking) {
 
 export function hotelStatusLabel(booking: Booking) {
   if (booking.type !== "HOTEL") {
-    if (booking.status === "COMPLETED") return "Service completed";
+    if (booking.status === "CONFIRMED" || booking.status === "ASSIGNED") return "Service Accepted";
+    if (booking.status === "IN_PROGRESS") return "Service Started";
+    if (booking.status === "COMPLETED") return "Service Completed";
     return "";
   }
   if (booking.status === "CONFIRMED") return "Stay booked";
@@ -62,7 +64,7 @@ export function hotelStatusLabel(booking: Booking) {
 export function serviceCanCloseWithCode(booking: Booking) {
   return (
     booking.type !== "HOTEL" &&
-    (booking.status === "CONFIRMED" || booking.status === "ASSIGNED" || booking.status === "IN_PROGRESS")
+    (booking.status === "CONFIRMED" || booking.status === "ASSIGNED")
   );
 }
 
@@ -72,6 +74,10 @@ export function serviceLocationOf(booking: Booking) {
   const drop = String(details.dropAddress || "").trim();
   if (address && drop && drop !== address) return `${address} → ${drop}`;
   return address;
+}
+
+function formatDateTime(value?: string | null) {
+  return formatIstDateTime(value);
 }
 
 function customerRouteUrl(booking: Booking) {
@@ -129,7 +135,12 @@ function statusBadgeClass(status: string) {
 function formatDay(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  return date.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
 }
 
 function vendorOpen(booking: Booking) {
@@ -277,12 +288,12 @@ export function BookingsList({
                   </span>
                 </div>
               </Link>
-              <div className="mt-2 flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="inline-flex shrink-0 whitespace-nowrap text-[9px] font-bold text-slate-900">
                     Booking No · {booking.bookingNumber}
                   </span>
-                  {booking.createdAt ? <p className="shrink-0 text-[11px] text-slate-400">{formatDay(booking.createdAt)}</p> : null}
+                  {booking.createdAt ? <p className="text-[11px] text-slate-500">{formatDateTime(booking.createdAt)}</p> : null}
                 </div>
                 {scope === "orders" && location ? (
                   customerCoordinates ? (
@@ -290,19 +301,20 @@ export function BookingsList({
                       type="button"
                       aria-label="Open route to customer"
                       onClick={() => setRouteBooking(booking)}
-                      className="inline-flex h-9 items-center gap-2 rounded-full bg-[#e6f5ec] px-3 text-[12px] font-semibold text-[#1b8a4a] hover:bg-[#d8efdf]"
+                      className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
                     >
                       <MapPinned className="h-4 w-4" />
-                      Route to customer
+                      Navigate
                     </button>
                   ) : customerRouteUrl(booking) ? (
                     <a
                       href={customerRouteUrl(booking)}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center text-[12px] font-semibold text-[var(--primary)] hover:underline"
+                      className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
                     >
-                      Open location in Maps
+                      <MapPinned className="h-4 w-4" />
+                      Navigate
                     </a>
                   ) : null
                 ) : null}
@@ -377,11 +389,15 @@ export function BookingsList({
                   Guest vacated — room free
                 </button>
               ) : null}
+              {booking.type !== "HOTEL" && booking.serviceStartedAt ? <ServiceDuration booking={booking} /> : null}
               {scope === "mine" && serviceCanCloseWithCode(booking) && booking.completionOtp ? (
                 <CustomerCompletionCode code={booking.completionOtp} />
               ) : null}
               {scope === "orders" && serviceCanCloseWithCode(booking) ? (
                 <VendorCompletionForm bookingId={booking.id} busy={busy === booking.id} onDone={() => void load(page)} />
+              ) : null}
+              {scope === "orders" && booking.type !== "HOTEL" && booking.status === "IN_PROGRESS" ? (
+                <VendorServiceCompleteButton bookingId={booking.id} busy={busy === booking.id} onDone={() => void load(page)} />
               ) : null}
             </div>
           </li>
@@ -428,6 +444,71 @@ export function BookingsList({
   );
 }
 
+function ServiceDuration({ booking }: { booking: Booking }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (booking.status === "COMPLETED" || !booking.serviceStartedAt) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [booking.status, booking.serviceStartedAt]);
+  if (!booking.serviceStartedAt) return null;
+  const start = new Date(booking.serviceStartedAt).getTime();
+  const end = booking.completedAt ? new Date(booking.completedAt).getTime() : now;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  const total = Math.floor((end - start) / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  return (
+    <div className="mt-3 grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-2">
+      <div className="min-w-0">
+        <p className="font-semibold text-slate-500">SERVICE STARTED</p>
+        <p className="mt-1 break-words font-semibold text-slate-800">{formatDateTime(booking.serviceStartedAt)}</p>
+      </div>
+      {booking.completedAt ? (
+        <div className="min-w-0">
+          <p className="font-semibold text-emerald-700">SERVICE COMPLETED</p>
+          <p className="mt-1 break-words font-semibold text-slate-800">{formatDateTime(booking.completedAt)}</p>
+        </div>
+      ) : (
+        <div className="min-w-0">
+          <p className="font-semibold text-emerald-700">SERVICE DURATION</p>
+          <p className="mt-1 font-semibold text-emerald-700">{h > 0 ? `${h}h ` : ""}{m}m {sec}s</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function VendorServiceCompleteButton({
+  bookingId, busy = false, onDone,
+}: {
+  bookingId: string; busy?: boolean; onDone: () => void;
+}) {
+  const token = useAuth((s) => s.accessToken);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  async function finish() {
+    if (!token) return;
+    setSending(true); setError("");
+    try {
+      await api<Booking>(`/bookings/${bookingId}/complete`, {
+        method: "POST", token,
+      });
+      onDone();
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Could not complete service");
+    } finally { setSending(false); }
+  }
+  return <div className="mt-3">
+    <button type="button" disabled={busy || sending} onClick={() => void finish()}
+      className="inline-flex h-10 w-full items-center justify-center rounded-full bg-[var(--primary)] text-xs font-semibold text-white disabled:opacity-60">
+      {sending ? "Completing…" : "Service Completed"}
+    </button>
+    {error ? <p className="mt-2 text-xs text-[var(--error)]">{error}</p> : null}
+  </div>;
+}
+
 export function CustomerCompletionCode({ code }: { code: string }) {
   return (
     <div className="mt-3 rounded-2xl bg-[#f3faf7] px-3 py-3 ring-1 ring-[#d7efe6]">
@@ -457,7 +538,7 @@ export function VendorCompletionForm({
     setSending(true);
     setError("");
     try {
-      const res = await api<Booking>(`/bookings/${bookingId}/complete`, {
+      const res = await api<Booking>(`/bookings/${bookingId}/start`, {
         method: "POST",
         token,
         body: JSON.stringify({ otp: code }),
@@ -490,7 +571,7 @@ export function VendorCompletionForm({
           onClick={() => void submit()}
           className="inline-flex h-10 flex-1 items-center justify-center rounded-full bg-[var(--primary)] text-xs font-semibold text-white disabled:opacity-60"
         >
-          {sending ? "Checking…" : "Service complete"}
+          {sending ? "Verifying…" : "Verify OTP & Start Service"}
         </button>
       </div>
       {error ? <p className="mt-2 text-xs text-[var(--error)]">{error}</p> : null}

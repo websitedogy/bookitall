@@ -19,7 +19,6 @@ import {
   CAB_PROVIDER_TYPES,
   CAB_VEHICLES,
   DRIVER_AVAILABILITY,
-  DRIVER_VERIFICATION,
   DRIVING_EXPERIENCE,
   ELECTRICIAN_DISTRICTS,
   EMERGENCY_OPTIONS,
@@ -68,8 +67,12 @@ export function CabRegistrationForm() {
   const [driverName, setDriverName] = useDraftState("cabs", "driverName", "");
   const [driverMobile, setDriverMobile] = useDraftState("cabs", "driverMobile", "");
   const [drivingExperience, setDrivingExperience] = useDraftState("cabs", "drivingExperience", "Below 1 Year");
-  const [driverVerification, setDriverVerification] = useDraftState("cabs", "driverVerification", "Verified");
   const [documents, setDocuments] = useDraftState("cabs", "documents", [] as string[]);
+  const [licenseFile, setLicenseFile] = useDraftFiles("cabs", "licenseFile");
+  const [rcFile, setRcFile] = useDraftFiles("cabs", "rcFile");
+  const [insuranceFile, setInsuranceFile] = useDraftFiles("cabs", "insuranceFile");
+  const [pucFile, setPucFile] = useDraftFiles("cabs", "pucFile");
+  const [permitFile, setPermitFile] = useDraftFiles("cabs", "permitFile");
   const [bookingMode, setBookingMode] = useDraftState("cabs", "bookingMode", "Instant Booking");
   const [advanceNotice, setAdvanceNotice] = useDraftState("cabs", "advanceNotice", "Immediate");
   const [emergency, setEmergency] = useDraftState("cabs", "emergency", "Yes");
@@ -220,8 +223,12 @@ export function CabRegistrationForm() {
       body.append("driverName", driverName.trim() || name.trim());
       body.append("driverMobile", driverMobile.replace(/\s/g, ""));
       body.append("drivingExperience", drivingExperience);
-      body.append("driverVerification", driverVerification);
       body.append("documents", documents.join(", "));
+      if (licenseFile[0]) body.append("license", licenseFile[0]);
+      if (rcFile[0]) body.append("rc", rcFile[0]);
+      if (insuranceFile[0]) body.append("insurance", insuranceFile[0]);
+      if (pucFile[0]) body.append("puc", pucFile[0]);
+      if (permitFile[0]) body.append("permit", permitFile[0]);
       body.append("bookingMode", bookingMode);
       body.append("advanceNotice", advanceNotice);
       body.append("emergency", emergency);
@@ -444,18 +451,30 @@ export function CabRegistrationForm() {
                   ))}
                 </select>
               </Field>
-              <Field label="Driver Verification">
-                <select value={driverVerification} onChange={(e) => setDriverVerification(e.target.value)} className={inputClass}>
-                  {DRIVER_VERIFICATION.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
-              </Field>
             </div>
             <p className="mt-4 text-sm font-medium text-slate-800">Documents Available</p>
             <CheckGrid values={CAB_DOCUMENTS} selected={documents} onToggle={(value) => toggle(documents, value, setDocuments)} />
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {([
+                ["Driving Licence", licenseFile, setLicenseFile],
+                ["Vehicle RC", rcFile, setRcFile],
+                ["Insurance", insuranceFile, setInsuranceFile],
+                ["PUC Certificate", pucFile, setPucFile],
+                ["Permit", permitFile, setPermitFile],
+              ] as const).map(([label, files, setFiles]) => (
+                <label key={label} className="block rounded-xl border border-slate-200 bg-white p-3 text-sm">
+                  <span className="font-semibold text-slate-700">{label} (Image/PDF)</span>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    className="mt-2 block w-full text-xs"
+                    onChange={(e) => setFiles(e.target.files?.[0] ? [e.target.files[0]] : [])}
+                  />
+                  {files[0] ? <span className="mt-1 block truncate text-xs text-emerald-700">{files[0].name}</span> : null}
+                </label>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-slate-500">Each document max 6 MB. Upload clear images or PDF files.</p>
           </Section>
 
           <Section n={6} title="Booking Availability">

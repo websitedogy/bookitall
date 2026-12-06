@@ -12,7 +12,7 @@ import { VendorListing, ListingStatus } from '../vendor-listings/entities/vendor
 import { VendorListingsService } from '../vendor-listings/vendor-listings.service';
 import { SupportTicket } from './entities/support-ticket.entity';
 import { SupportMessage } from './entities/support-message.entity';
-import { UserRole, UserStatus, isPanelRole } from '../../common/enums/user-role.enum';
+import { UserRole, UserStatus, VerificationStatus, isPanelRole } from '../../common/enums/user-role.enum';
 import { BookingStatus } from '../../common/enums/booking.enum';
 import { VendorCreditService } from '../../common/enums/vendor-credit-service.enum';
 import { PaymentStatus, PayoutStatus } from '../../common/enums/finance.enum';
@@ -20,6 +20,9 @@ import { SupportMessageSender, SupportTicketStatus } from '../../common/enums/su
 import { paginateMeta } from '../../common/dto/pagination.dto';
 import { CreateStaffDto, CreateSupportTicketDto } from './dto/admin.dto';
 import * as bcrypt from 'bcryptjs';
+import { randomBytes } from 'crypto';
+import { SubEditorProfile } from './entities/sub-editor-profile.entity';
+import { SubEditorPermission } from './entities/sub-editor-permission.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PlatformServicesService } from '../platform-services/platform-services.service';
 import { WalletService } from '../wallet/wallet.service';
@@ -81,6 +84,8 @@ export class AdminService {
   constructor(
     private readonly users: UsersService,
     @InjectRepository(User) private readonly userRepo: Repository<User>,
+    @InjectRepository(SubEditorProfile) private readonly subEditorProfiles: Repository<SubEditorProfile>,
+    @InjectRepository(SubEditorPermission) private readonly subEditorPermissions: Repository<SubEditorPermission>,
     @InjectRepository(Booking) private readonly bookings: Repository<Booking>,
     @InjectRepository(Payment) private readonly payments: Repository<Payment>,
     @InjectRepository(Payout) private readonly payouts: Repository<Payout>,
@@ -395,13 +400,33 @@ export class AdminService {
     };
   }
 
+  async setDriverVerification(id: string, verificationStatus: string) {
+    const user = await this.users.getOrFail(id);
+
+    if (user.role !== UserRole.DRIVER) {
+      throw new BadRequestException('Only driver accounts can be verified here');
+    }
+
+    if (![VerificationStatus.PENDING, VerificationStatus.VERIFIED, VerificationStatus.REJECTED].includes(verificationStatus as VerificationStatus)) {
+      throw new BadRequestException('Invalid driver verification status');
+    }
+
+    user.verificationStatus = verificationStatus as VerificationStatus;
+    await this.userRepo.save(user);
+
+    const updated = await this.users.getOrFail(id);
+    return this.users.toSafe(updated);
+  }
+
   async setUserStatus(id: string, status: UserStatus) {
     const user = await this.users.getOrFail(id);
     if (isPanelRole(user.role)) {
       throw new BadRequestException('Manage sub-editors from the Sub editors page');
     }
     await this.users.setStatus(id, status);
-    return this.users.toSafe(await this.users.getOrFail(id));
+    const updated = await this.users.getOrFail(id);
+    const profile = await this.subEditorProfiles.findOne({ where: { userId: id } });
+    return { ...this.users.toSafe(updated), phone: profile?.contactPhone ?? '' };
   }
 
   async setBookingStatus(adminId: string, bookingId: string, status: BookingStatus, note?: string, actorRole = UserRole.SUPER_ADMIN) {
@@ -421,26 +446,110 @@ export class AdminService {
       where: { role: UserRole.SUB_EDITOR },
       order: { createdAt: 'DESC' },
     });
-    return rows.map((row) => this.users.toSafe(row));
+    const profiles = await this.subEditorProfiles.find();
+    const phones = new Map(profiles.map((profile) => [profile.userId, profile.contactPhone]));
+    return rows.map((row) => ({
+      ...this.users.toSafe(row),
+      phone: phones.get(row.id) ?? '',
+    }));
+  }
+
+
+  private readonly allowedStaffPermissions = [
+    'dashboard.view',
+    'users.view', 'users.view_details', 'users.change_status',
+    'bookings.view', 'bookings.update_status',
+    'listings.view', 'listings.approve', 'listings.reject',
+    'support.view', 'support.reply', 'support.update',
+    'payments.view', 'payments.confirm',
+    'payouts.view', 'payouts.process',
+    'services.view', 'services.manage',
+    'banners.view', 'banners.manage',
+    'schedules.view', 'schedules.manage',
+  ];
+
+  async getStaffPermissions(id: string) {
+    const user = await this.users.getOrFail(id);
+    if (user.role !== UserRole.SUB_EDITOR) {
+      throw new BadRequestException('That account is not a sub-editor');
+    }
+
+    const record = await this.subEditorPermissions.findOne({ where: { userId: id } });
+    return {
+      userId: id,
+      permissions: record?.permissions ?? {},
+      availablePermissions: this.allowedStaffPermissions,
+    };
+  }
+
+  async setStaffPermissions(id: string, permissions: Record<string, boolean>) {
+    const user = await this.users.getOrFail(id);
+    if (user.role !== UserRole.SUB_EDITOR) {
+      throw new BadRequestException('That account is not a sub-editor');
+    }
+    if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) {
+      throw new BadRequestException('Invalid permissions object');
+    }
+
+    const unknown = Object.keys(permissions).filter(
+      (key) => !this.allowedStaffPermissions.includes(key),
+    );
+    if (unknown.length) {
+      throw new BadRequestException('Unknown permissions: ' + unknown.join(', '));
+    }
+    for (const [key, value] of Object.entries(permissions)) {
+      if (typeof value !== 'boolean') {
+        throw new BadRequestException('Permission values must be true or false: ' + key);
+      }
+    }
+
+    const cleanPermissions = Object.fromEntries(
+      Object.entries(permissions).filter(([, value]) => value === true),
+    );
+
+    await this.subEditorPermissions.save(
+      this.subEditorPermissions.create({
+        userId: id,
+        permissions: cleanPermissions,
+      }),
+    );
+
+    return { userId: id, permissions: cleanPermissions };
   }
 
   async createStaff(dto: CreateStaffDto) {
     const email = dto.email.trim().toLowerCase();
+    const phone = dto.phone.replace(/\D/g, '').slice(-10);
+    if (phone.length !== 10) {
+      throw new BadRequestException('Enter a valid 10-digit mobile number');
+    }
     if (await this.users.findByEmail(email)) {
       throw new ConflictException('Email already registered');
     }
-    if (await this.users.findByPhone(dto.phone)) {
-      throw new ConflictException('This mobile number is already registered');
-    }
-    const user = await this.users.create({
+
+    const user = await this.userRepo.save(this.userRepo.create({
       fullName: dto.fullName.trim(),
       email,
-      phone: dto.phone,
+      phone: `se${randomBytes(9).toString('hex')}`,
       passwordHash: await bcrypt.hash(dto.password, 12),
       role: UserRole.SUB_EDITOR,
       status: UserStatus.ACTIVE,
-    });
-    return this.users.toSafe(user);
+    }));
+
+    try {
+      await this.subEditorProfiles.save(
+        this.subEditorProfiles.create({ userId: user.id, contactPhone: phone }),
+      );
+
+      await this.subEditorPermissions.save(
+        this.subEditorPermissions.create({ userId: user.id, permissions: {} }),
+      );
+    } catch (error) {
+      await this.userRepo.delete(user.id);
+      throw error;
+    }
+
+    return { ...this.users.toSafe(user), phone };
   }
 
   async setStaffStatus(id: string, status: UserStatus) {
@@ -449,7 +558,9 @@ export class AdminService {
       throw new BadRequestException('That account is not a sub-editor');
     }
     await this.users.setStatus(id, status);
-    return this.users.toSafe(await this.users.getOrFail(id));
+    const updated = await this.users.getOrFail(id);
+    const profile = await this.subEditorProfiles.findOne({ where: { userId: id } });
+    return { ...this.users.toSafe(updated), phone: profile?.contactPhone ?? '' };
   }
 
   async listPayments(page: number, limit: number, status?: PaymentStatus) {

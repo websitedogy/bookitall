@@ -72,6 +72,7 @@ export function TradeRegistrationForm({ spec }: { spec: TradeSpec }) {
   const [experience, setExperience] = useDraftState(formId, "experience", "");
   const [profilePhoto, setProfilePhoto] = useDraftFile(formId, "profilePhoto");
   const [services, setServices] = useDraftState(formId, "services", [] as string[]);
+  const [servicePrices, setServicePrices] = useDraftState(formId, "servicePrices", {} as Record<string, string>);
   const [customerTypes, setCustomerTypes] = useDraftState(formId, "customerTypes", [] as string[]);
   const [extraPicks, setExtraPicks] = useDraftState(formId, "extraPicks", {} as Record<string, string[]>);
   const [visitCharge, setVisitCharge] = useDraftState(formId, "visitCharge", "");
@@ -153,6 +154,14 @@ export function TradeRegistrationForm({ spec }: { spec: TradeSpec }) {
     if (!/^\d{10}$/.test(mobile.replace(/\s/g, ""))) return "Enter a 10-digit mobile number.";
     if (!experience) return "Select experience.";
     if (!services.length) return `Select at least one ${spec.servicesTitle.toLowerCase().replace(/s$/, "")}.`;
+    if (spec.id === "electrician") {
+      for (const service of services) {
+        const amount = servicePrices[service]?.trim() ?? "";
+        if (!amount || !/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
+          return `Enter a valid price for ${service}.`;
+        }
+      }
+    }
     if (spec.extraGroups?.length) {
       for (const group of spec.extraGroups) {
         if (group.required && !(extraPicks[group.field] ?? []).length) return `Select ${group.title.toLowerCase()}.`;
@@ -185,7 +194,15 @@ export function TradeRegistrationForm({ spec }: { spec: TradeSpec }) {
       body.append("serviceName", name.trim());
       body.append("mobileNumber", mobile.replace(/\s/g, ""));
       body.append("experienceYears", experience);
-      body.append("servicesOffered", services.join(", "));
+      const offeredServices = spec.id === "electrician"
+        ? services.map((service) => `${service} ₹${servicePrices[service].trim()}`).join("; ")
+        : services.join(", ");
+      body.append("servicesOffered", offeredServices);
+      if (spec.id === "electrician") {
+        body.append("servicePricing", JSON.stringify(
+          services.map((service) => ({ name: service, amount: Number(servicePrices[service]), currency: "INR" }))
+        ));
+      }
       body.append("workType", services[0]);
       body.append("cleaningType", services[0]);
       body.append("customerType", customerTypes.join(", "));
@@ -343,7 +360,33 @@ export function TradeRegistrationForm({ spec }: { spec: TradeSpec }) {
           </Section>
 
           <Section n={2} title={spec.servicesTitle} required>
-            <CheckGrid values={spec.services} selected={services} onToggle={(value) => toggle(services, value, setServices)} />
+            <CheckGrid
+              values={spec.services}
+              selected={services}
+              onToggle={(value) => toggle(services, value, setServices)}
+            />
+            {spec.id === "electrician" && services.length > 0 ? (
+              <div className="mt-4 space-y-3">
+                <p className="text-sm font-semibold text-slate-800">Enter price for each selected service</p>
+                {services.map((service) => (
+                  <Field key={service} label={`${service} — Price (₹)`} required>
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      inputMode="decimal"
+                      placeholder="Enter your price"
+                      value={servicePrices[service] ?? ""}
+                      onChange={(e) => setServicePrices((current) => ({
+                        ...current,
+                        [service]: e.target.value,
+                      }))}
+                      className={inputClass}
+                    />
+                  </Field>
+                ))}
+              </div>
+            ) : null}
           </Section>
 
           <Section n={3} title={spec.audienceTitle} required={Boolean(spec.extraGroups?.some((group) => group.required))}>

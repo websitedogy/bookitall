@@ -1,12 +1,23 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 import { isCategoryBrowse, isHomeServicesPath, isPublicListingPath } from "@/shared/lib/public-paths";
 
 const tabPad = "pb-[calc(5.5rem+env(safe-area-inset-bottom))]";
 
 export function PublicMain({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+
+  useEffect(() => {
+    requestAnimationFrame(() => {
+      document.documentElement.style.scrollBehavior = "auto";
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      requestAnimationFrame(() => {
+        document.documentElement.style.scrollBehavior = "smooth";
+      });
+    });
+  }, [pathname]);
   const isServices = isHomeServicesPath(pathname) || pathname === "/travel-services";
   const isAddServicePicker = pathname === "/vendors/services";
   const isAddServiceForm = pathname.startsWith("/vendors/services/");

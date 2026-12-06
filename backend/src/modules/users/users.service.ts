@@ -243,6 +243,7 @@ export class UsersService {
     const { passwordHash: _passwordHash, ...safe } = user;
     return {
       ...safe,
+      phone: user.role === UserRole.SUB_EDITOR ? null : user.phone,
       email: publicEmail(user.email) || null,
       dateOfBirth: dateOnly(user.dateOfBirth),
       ...profileStatusOf(user),

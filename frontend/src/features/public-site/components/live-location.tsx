@@ -52,6 +52,7 @@ export function LiveLocation({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [locationError, setLocationError] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -129,8 +130,16 @@ export function LiveLocation({
   }
 
   async function detect(addRecent = false) {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation) {
+      setLocationError("Location is not supported by this browser.");
+      return;
+    }
+    if (!window.isSecureContext) {
+      setLocationError("Location requires a secure HTTPS connection.");
+      return;
+    }
     setBusy(true);
+    setLocationError("");
     try {
       const position = await getExactPosition(12000).catch(() => getQuickPosition(6000));
       const data = await locateExactPlace(position.coords.latitude, position.coords.longitude);
@@ -143,15 +152,22 @@ export function LiveLocation({
         },
         addRecent,
       );
-    } catch {
-      // Keep current pin if GPS fails.
+    } catch (error) {
+      const code = (error as { code?: number })?.code;
+      setLocationError(
+        code === 1
+          ? "Allow location permission in your browser settings."
+          : code === 2
+            ? "Your location is unavailable. Please try again."
+            : "Location timed out. Please enable GPS and try again."
+      );
     } finally {
       setBusy(false);
     }
   }
 
   const label = busy ? "Detecting…" : place ? navbarPinLabel(place) : "Your location";
-  const currentHint = busy ? "Finding your area…" : place?.full || place?.line1 || "Detect your area";
+  const currentHint = busy ? "Finding your area…" : locationError || place?.full || place?.line1 || "Detect your area";
   const searching = query.trim().length >= 2;
   const popular = pickPopular(recent);
 

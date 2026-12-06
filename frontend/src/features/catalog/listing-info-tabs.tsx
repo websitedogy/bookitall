@@ -156,7 +156,7 @@ export function ListingInfoTabs({
 
       {action === "reviews" ? (
         <BootstrapModal title="Reviews" onClose={() => setAction(null)}>
-          <ReviewsPanel count={reviewCount} />
+          <ReviewsPanel count={reviewCount} listingId={listingId} />
         </BootstrapModal>
       ) : null}
       {action === "report" ? (
@@ -442,16 +442,95 @@ function ChipList({ label, items }: { label: string; items: string[] }) {
   );
 }
 
-function ReviewsPanel({ count }: { count: number }) {
+function ReviewsPanel({ count, listingId }: { count: number; listingId: string }) {
+  const user = useAuth((s) => s.user);
+  const [reviews, setReviews] = useState<Array<{ id: string; rating: number; comment: string; createdAt: string }>>([]);
+  const [average, setAverage] = useState(0);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [bookingId, setBookingId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    api<{ reviews: typeof reviews; count: number; averageRating: number }>(
+      `/bookings/listing/${listingId}/reviews`
+    ).then((res) => {
+      if (!active) return;
+      setReviews(res.data?.reviews ?? []);
+      setAverage(res.data?.averageRating ?? 0);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [listingId]);
+
+  async function submitReview(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      await api(`/bookings/${bookingId.trim()}/reviews`, {
+        method: "POST",
+        body: JSON.stringify({ rating, comment: comment.trim() }),
+      });
+      setMessage("Thank you! Your review was submitted.");
+      setComment("");
+      setBookingId("");
+      const refreshed = await api<{ reviews: typeof reviews; count: number; averageRating: number }>(
+        `/bookings/listing/${listingId}/reviews`
+      );
+      setReviews(refreshed.data?.reviews ?? []);
+      setAverage(refreshed.data?.averageRating ?? 0);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not submit review.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="rounded-2xl bg-[#f7f3ea] px-4 py-6 text-center">
-      <div className="flex justify-center gap-0.5" aria-hidden>
-        {Array.from({ length: 5 }).map((_, i) => (
-          <Star key={i} className="h-4 w-4 text-[#eadfcd]" strokeWidth={2} />
-        ))}
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-[#f7f3ea] px-4 py-5 text-center">
+        <div className="flex justify-center gap-0.5" aria-label={`${average} out of 5 stars`}>
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Star key={i} className={`h-5 w-5 ${i < Math.round(average) ? "fill-[#e6a23c] text-[#e6a23c]" : "text-[#eadfcd]"}`} />
+          ))}
+        </div>
+        <p className="mt-2 text-lg font-bold text-[#12241f]">{average.toFixed(1)} / 5</p>
+        <p className="text-sm text-[#7a6a52]">{reviews.length} verified booking reviews</p>
       </div>
-      <p className="mt-3 text-sm font-semibold text-[#12241f]">{count ? `${count} reviews` : "No reviews yet"}</p>
-      <p className="mt-1 text-[13px] leading-5 text-[#7a6a52]">Ratings show here after a completed booking.</p>
+
+      {user ? (
+        <form onSubmit={submitReview} className="space-y-3 rounded-xl border border-[#efe6d4] p-3">
+          <p className="text-sm font-semibold text-[#12241f]">Review your completed booking</p>
+          <input required value={bookingId} onChange={(e) => setBookingId(e.target.value)} placeholder="Booking ID" className={reportInput} />
+          <div className="flex items-center gap-1">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <button key={i} type="button" onClick={() => setRating(i + 1)} aria-label={`${i + 1} stars`}>
+                <Star className={`h-6 w-6 ${i < rating ? "fill-[#e6a23c] text-[#e6a23c]" : "text-[#d8cbb8]"}`} />
+              </button>
+            ))}
+          </div>
+          <textarea required minLength={3} maxLength={1000} rows={3} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Write your experience" className={`${reportInput} resize-none`} />
+          <button disabled={busy} className="w-full rounded-full bg-[#0f3d38] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">
+            {busy ? "Submitting..." : "Submit review"}
+          </button>
+          {message ? <p className="text-xs text-[#5b6e68]">{message}</p> : null}
+        </form>
+      ) : (
+        <p className="text-center text-sm text-[#7a6a52]">Sign in to review a completed booking.</p>
+      )}
+
+      {reviews.length ? reviews.map((review) => (
+        <article key={review.id} className="rounded-xl border border-[#efe6d4] p-3">
+          <div className="flex items-center gap-1">
+            {Array.from({ length: 5 }).map((_, i) => <Star key={i} className={`h-3.5 w-3.5 ${i < review.rating ? "fill-[#e6a23c] text-[#e6a23c]" : "text-[#eadfcd]"}`} />)}
+            <span className="ml-auto text-xs text-[#7a6a52]">{new Date(review.createdAt).toLocaleDateString()}</span>
+          </div>
+          <p className="mt-2 whitespace-pre-wrap text-sm text-[#33443e]">{review.comment}</p>
+        </article>
+      )) : <p className="text-center text-sm text-[#7a6a52]">No customer reviews yet.</p>}
+      {message && !user ? <p className="text-xs text-[#7a6a52]">{message}</p> : null}
     </div>
   );
 }

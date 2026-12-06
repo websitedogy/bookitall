@@ -67,6 +67,11 @@ export function SiteFooter() {
                   bookitallinfo@gmail.com
                 </a>
               </li>
+              <li>
+                <a href="tel:+919848905979" className="transition-colors hover:text-white">
+                  +91 98489 05979
+                </a>
+              </li>
             </ul>
           </div>
 

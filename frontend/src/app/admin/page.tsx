@@ -19,9 +19,10 @@ const empty: DashboardCounts = {
 export default function AdminHomePage() {
   const token = useAdminAuth((s) => s.accessToken);
   const user = useAdminAuth((s) => s.user);
+  const permissions = useAdminAuth((s) => s.permissions);
   const superAdmin = isSuperAdmin(user?.role);
   const [data, setData] = useState<DashboardCounts>(empty);
-  const sections = visibleAdminMenu(superAdmin);
+  const sections = visibleAdminMenu(superAdmin, permissions ?? []);
 
   useEffect(() => {
     if (!token) return;

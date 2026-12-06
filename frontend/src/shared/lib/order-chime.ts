@@ -20,7 +20,7 @@ function tone(audio: AudioContext, frequency: number, start: number, duration: n
   osc.type = "sine";
   osc.frequency.value = frequency;
   gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(0.3, start + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.85, start + 0.02);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
   osc.connect(gain);
   gain.connect(audio.destination);

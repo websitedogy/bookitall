@@ -92,6 +92,32 @@ export function AdminPersonDetail({ id, backHref, backLabel }: { id: string; bac
     }
   }
 
+  async function setDriverVerification(verificationStatus: "PENDING" | "VERIFIED" | "REJECTED") {
+    if (!token || person?.role !== "DRIVER") return;
+    setBusy(true);
+    setNote("");
+    try {
+      await api(`/admin/users/${id}/verification`, {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({ verificationStatus }),
+      });
+      const res = await api<AdminPerson>(`/admin/users/${id}`, { token });
+      setPerson(res.data ?? null);
+      setNote(
+        verificationStatus === "VERIFIED"
+          ? "Driver approved."
+          : verificationStatus === "REJECTED"
+            ? "Driver rejected."
+            : "Driver verification reset to pending."
+      );
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not update driver verification.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function setStatus(status: "ACTIVE" | "INACTIVE" | "SUSPENDED") {
     if (!token) return;
     setBusy(true);
@@ -218,6 +244,48 @@ export function AdminPersonDetail({ id, backHref, backLabel }: { id: string; bac
         title={person.fullName}
         action={canManage ? <VendorActions user={person} busy={busy} onStatus={setStatus} /> : undefined}
       />
+
+      {canManage && person.role === "DRIVER" ? (
+        <AdminCard className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">Driver verification</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Verification is independent of the driver's account status.
+              </p>
+              <p className="mt-2 text-sm font-semibold">
+                Current status: {person.verificationStatus || "PENDING"}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busy || person.verificationStatus === "VERIFIED"}
+                onClick={() => void setDriverVerification("VERIFIED")}
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Approve driver
+              </button>
+              <button
+                type="button"
+                disabled={busy || person.verificationStatus === "REJECTED"}
+                onClick={() => void setDriverVerification("REJECTED")}
+                className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Reject driver
+              </button>
+              <button
+                type="button"
+                disabled={busy || person.verificationStatus === "PENDING"}
+                onClick={() => void setDriverVerification("PENDING")}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 disabled:opacity-50"
+              >
+                Reset pending
+              </button>
+            </div>
+          </div>
+        </AdminCard>
+      ) : null}
       {note ? <p className="mb-3 text-xs font-medium text-emerald-700">{note}</p> : null}
 
       <AdminCard className="mb-6 overflow-hidden p-0">

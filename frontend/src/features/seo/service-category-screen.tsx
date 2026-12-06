@@ -40,6 +40,7 @@ export function ServiceCategoryScreen({
   const prices = listings.map((item) => item.unitPrice).filter((value): value is number => typeof value === "number" && value > 0);
   const low = prices.length ? Math.min(...prices) : undefined;
   const high = prices.length ? Math.max(...prices) : undefined;
+
   const serviceContent = (
     <>
       {serviceId === "public-transport" && publicVehicle?.id !== "auto" ? (

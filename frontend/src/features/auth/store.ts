@@ -35,6 +35,8 @@ type AuthState = {
   accessToken: string | null;
   refreshToken: string | null;
   user: AuthUser | null;
+  permissions: string[] | null;
+  setPermissions: (permissions: string[] | null) => void;
   setSession: (payload: SessionPayload) => void;
   updateUser: (patch: Partial<AuthUser>) => void;
   logout: () => void;
@@ -55,10 +57,12 @@ function createAuthStore(name: string) {
         accessToken: null,
         refreshToken: null,
         user: null,
-        setSession: (payload) => set(payload),
+        permissions: null,
+        setPermissions: (permissions) => set({ permissions }),
+        setSession: (payload) => set({ ...payload, permissions: null }),
         updateUser: (patch) =>
           set((state) => (state.user ? { user: { ...state.user, ...patch } } : {})),
-        logout: () => set({ accessToken: null, refreshToken: null, user: null }),
+        logout: () => set({ accessToken: null, refreshToken: null, user: null, permissions: null }),
       }),
       { name },
     ),
@@ -73,6 +77,8 @@ export const useAuth = create<AuthState>()(
       accessToken: null,
       refreshToken: null,
       user: null,
+      permissions: null,
+      setPermissions: (permissions) => set({ permissions }),
       setSession: (payload) => {
         if (isPanelRole(payload.user.role)) {
           useAdminAuth.getState().setSession(payload);
@@ -92,6 +98,7 @@ export const useAuth = create<AuthState>()(
           accessToken: state.accessToken,
           refreshToken: state.refreshToken,
           user: state.user,
+          permissions: null,
         });
         state.logout();
       },

@@ -256,7 +256,7 @@ function AdminNotifications({
         ) : null}
       </button>
       {open ? (
-        <div className="absolute right-0 z-40 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl bg-white shadow-lg ring-1 ring-slate-200">
+        <div className="fixed left-3 right-3 top-32 z-50 flex max-h-[70vh] flex-col overflow-hidden rounded-2xl bg-white shadow-lg ring-1 ring-slate-200 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[22rem] sm:max-h-none">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <p className="text-sm font-semibold text-slate-900">Notifications</p>
             <button
@@ -268,7 +268,7 @@ function AdminNotifications({
               Mark all read
             </button>
           </div>
-          <div className="max-h-80 overflow-y-auto">
+          <div className="min-h-0 max-h-[calc(70vh-3.5rem)] flex-1 overflow-x-hidden overflow-y-auto sm:max-h-80">
             {loading && notes.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-slate-500">Loading…</p>
             ) : notes.length === 0 ? (

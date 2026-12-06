@@ -1,4 +1,5 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { User } from '../../users/entities/user.entity';
 import { SoftBaseEntity } from '../../../common/entities/base.entity';
 
 @Entity({ name: 'vehicles' })
@@ -9,6 +10,10 @@ export class Vehicle extends SoftBaseEntity {
 
   @Column({ type: 'uuid', nullable: true })
   driverId!: string | null;
+
+  @ManyToOne(() => User, { nullable: true })
+  @JoinColumn({ name: 'driver_id', referencedColumnName: 'id' })
+  driver!: User | null;
 
   @Column({ type: 'varchar', length: 80 })
   name!: string;

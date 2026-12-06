@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
 import { PANEL_ROLES, UserRole } from '../../common/enums/user-role.enum';
 import {
   CreateGoodsTransportScheduleDto,
@@ -73,6 +74,7 @@ export class SpecialSchedulesController {
     return this.schedules.cancel(userId, id);
   }
 
+  @Permissions('schedules.view')
   @Get('admin')
   @Roles(...PANEL_ROLES)
   listAllForAdmin() {

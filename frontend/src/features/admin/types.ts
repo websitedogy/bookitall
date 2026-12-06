@@ -156,6 +156,13 @@ export type AdminListing = {
   mobileNumber?: string | null;
   userId?: string;
   photoUrls?: string[];
+  documents?: {
+    license?: string | null;
+    rc?: string | null;
+    insurance?: string | null;
+    puc?: string | null;
+    permit?: string | null;
+  };
   details?: AdminListingField[];
   description?: string;
   createdAt?: string;

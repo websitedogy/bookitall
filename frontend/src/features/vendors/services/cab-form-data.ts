@@ -35,8 +35,6 @@ export const MIN_HOUR_OPTIONS = ["1 Hour", "2 Hours", "3 Hours", "4 Hours", "5 H
 
 export const DRIVING_EXPERIENCE = ["Below 1 Year", "1-3 Years", "3-5 Years", "5-10 Years", "10+ Years"] as const;
 
-export const DRIVER_VERIFICATION = ["Verified", "Pending", "Not Verified"] as const;
-
 export const CAB_DOCUMENTS = ["Driving Licence", "RC", "Insurance", "Permit"] as const;
 
 export const BOOKING_MODES = ["Instant Booking", "On Confirmation"] as const;
