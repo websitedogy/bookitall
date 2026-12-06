@@ -16,6 +16,7 @@ declare global {
 }
 
 const DISMISS_KEY = "bookitall-pwa-dismissed";
+const REFERRAL_KEY = "bookitall-referral-code";
 
 function alreadyInstalled() {
   if (typeof window === "undefined") return true;
@@ -34,12 +35,27 @@ export function InstallAppPrompt() {
   const [open, setOpen] = useState(false);
   const [manualHint, setManualHint] = useState(false);
   const [ios, setIos] = useState(false);
+  const [referredBy, setReferredBy] = useState("");
 
   useEffect(() => {
+    let referral = "";
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get("ref")?.trim();
+      if (fromUrl) {
+        referral = fromUrl;
+        localStorage.setItem(REFERRAL_KEY, fromUrl);
+        sessionStorage.removeItem(DISMISS_KEY);
+      } else {
+        referral = localStorage.getItem(REFERRAL_KEY) ?? "";
+      }
+    } catch {}
+    if (referral) setReferredBy(referral);
+
     if (alreadyInstalled()) return;
 
     try {
-      if (sessionStorage.getItem(DISMISS_KEY) === "1") return;
+      if (!referral && sessionStorage.getItem(DISMISS_KEY) === "1") return;
     } catch {}
 
     const iosDevice = isIosDevice();
@@ -112,7 +128,9 @@ export function InstallAppPrompt() {
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-semibold">Install Book It All</p>
           <p className="text-[11px] text-white/75">
-            Book hotels, tours, cabs and home services
+            {referredBy
+              ? `Invited via referral (${referredBy}) · Install the app to get started`
+              : "Book hotels, tours, cabs and home services"}
           </p>
         </div>
         <button type="button" onClick={() => void install()}

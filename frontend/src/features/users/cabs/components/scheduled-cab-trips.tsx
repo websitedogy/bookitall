@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ArrowLeftRight, MapPin, X } from "lucide-react";
 import { api } from "@/shared/lib/api";
 import { useAuth, useAuthHydrated } from "@/features/auth/store";
 import { formatIstDateTime, inr } from "@/shared/lib/format";
@@ -41,6 +42,16 @@ function dateTime(value: string) {
   return formatIstDateTime(value);
 }
 
+function matchesPlace(place: string, query: string) {
+  const normalizedQuery = query.trim().toLowerCase();
+  if (!normalizedQuery) return true;
+  const normalizedPlace = place.toLowerCase();
+  return normalizedQuery
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .every((token) => normalizedPlace.includes(token));
+}
+
 export function ScheduledCabTrips({ partnerId, vendor, embedded = false }: { partnerId?: string; vendor?: string; embedded?: boolean }) {
   const authReady = useAuthHydrated();
   const token = useAuth((state) => state.accessToken);
@@ -53,11 +64,17 @@ export function ScheduledCabTrips({ partnerId, vendor, embedded = false }: { par
   const [trips, setTrips] = useState<TripSchedule[]>([]);
   const [requests, setRequests] = useState<TripRequest[]>([]);
   const [seatCounts, setSeatCounts] = useState<Record<string, number>>({});
+  const [pickupQuery, setPickupQuery] = useState("");
+  const [dropQuery, setDropQuery] = useState("");
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState("");
   const [now, setNow] = useState(0);
   const upcomingTrips = trips.filter(
     (trip) => new Date(trip.departureAt).getTime() > now,
+  );
+  const hasRouteFilter = Boolean(pickupQuery.trim() || dropQuery.trim());
+  const filteredTrips = upcomingTrips.filter(
+    (trip) => matchesPlace(trip.fromPlace, pickupQuery) && matchesPlace(trip.toPlace, dropQuery),
   );
 
   useEffect(() => {
@@ -128,8 +145,68 @@ export function ScheduledCabTrips({ partnerId, vendor, embedded = false }: { par
 
       {error ? <p role="alert" className="mt-5 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
 
+      <section className="mt-5 rounded-3xl border border-emerald-100 bg-white p-4 shadow-sm">
+        <div className="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-end">
+          <label className="block text-xs font-semibold uppercase tracking-wide text-[#0f7d6e]">
+            Pickup location
+            <span className="relative mt-1.5 block">
+              <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-600" aria-hidden />
+              <input
+                type="text"
+                value={pickupQuery}
+                onChange={(event) => setPickupQuery(event.target.value)}
+                placeholder="Enter pickup (e.g. Bhadrachalam)"
+                className="h-11 w-full rounded-xl border border-emerald-100 bg-[#f7fbf9] pl-9 pr-3 text-sm font-normal text-[#12241f] outline-none placeholder:text-slate-400 focus:border-[#0f7d6e] focus:bg-white"
+              />
+            </span>
+          </label>
+          <button
+            type="button"
+            aria-label="Swap pickup and drop locations"
+            onClick={() => {
+              setPickupQuery(dropQuery);
+              setDropQuery(pickupQuery);
+            }}
+            className="inline-flex h-11 w-11 items-center justify-center justify-self-center rounded-full border border-emerald-100 bg-[#f3faf7] text-[#0f7d6e] transition hover:bg-emerald-100"
+          >
+            <ArrowLeftRight className="h-4 w-4" aria-hidden />
+          </button>
+          <label className="block text-xs font-semibold uppercase tracking-wide text-[#0f7d6e]">
+            Drop location
+            <span className="relative mt-1.5 block">
+              <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0f7d6e]" aria-hidden />
+              <input
+                type="text"
+                value={dropQuery}
+                onChange={(event) => setDropQuery(event.target.value)}
+                placeholder="Enter drop (e.g. Vijayawada)"
+                className="h-11 w-full rounded-xl border border-emerald-100 bg-[#f7fbf9] pl-9 pr-3 text-sm font-normal text-[#12241f] outline-none placeholder:text-slate-400 focus:border-[#0f7d6e] focus:bg-white"
+              />
+            </span>
+          </label>
+        </div>
+        {hasRouteFilter ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#5b6e68]">
+            <span>
+              {filteredTrips.length} special schedule{filteredTrips.length === 1 ? "" : "s"} found
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setPickupQuery("");
+                setDropQuery("");
+              }}
+              className="inline-flex items-center gap-1 font-semibold text-[#0f7d6e] hover:underline"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden />
+              Clear route filter
+            </button>
+          </div>
+        ) : null}
+      </section>
+
       <section className="mt-6 grid gap-4">
-        {upcomingTrips.map((trip) => {
+        {filteredTrips.map((trip) => {
           const alreadyRequested = requests.some(
             (request) => request.schedule.id === trip.id && ["PENDING", "ACCEPTED"].includes(request.status),
           );
@@ -241,9 +318,13 @@ export function ScheduledCabTrips({ partnerId, vendor, embedded = false }: { par
             </article>
           );
         })}
-        {!upcomingTrips.length ? (
+        {!filteredTrips.length ? (
           <p className="rounded-2xl bg-[#f3faf7] px-5 py-6 text-sm text-[#5b6e68]">
-            {partnerId ? "This cab vendor has no future trips posted right now." : "No future cab trips are posted right now. Check back soon."}
+            {hasRouteFilter
+              ? `No upcoming special schedules found for ${[pickupQuery.trim(), dropQuery.trim()].filter(Boolean).join(" → ")}. Clear the filter to see all trips.`
+              : partnerId
+                ? "This cab vendor has no future trips posted right now."
+                : "No future cab trips are posted right now. Check back soon."}
           </p>
         ) : null}
       </section>

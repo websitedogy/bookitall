@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, MapPin, Pencil } from "lucide-react";
 import { useAuth } from "@/features/auth/store";
 import { api } from "@/shared/lib/api";
-import { inr } from "@/shared/lib/format";
+import { formatIstDateTime, formatIstInput, inr, toIstIso } from "@/shared/lib/format";
 
 export type GoodsTransportListing = {
   id: string;
@@ -35,7 +35,7 @@ type Schedule = {
 };
 
 function dateTime(value: string) {
-  return new Date(value).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return formatIstDateTime(value);
 }
 
 export function GoodsTransportScheduleManager({
@@ -62,11 +62,7 @@ export function GoodsTransportScheduleManager({
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
-  const [minimumDeparture] = useState(() => {
-    const date = new Date(Date.now() + 60_000);
-    const pad = (value: number) => String(value).padStart(2, "0");
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  });
+  const [minimumDeparture] = useState(() => formatIstInput(new Date(Date.now() + 60_000)));
   const waiting = loading && Boolean(token);
   const statusOf = (schedule: Schedule) =>
     schedule.status === "ACTIVE" && new Date(schedule.departureAt).getTime() <= now
@@ -123,7 +119,7 @@ export function GoodsTransportScheduleManager({
             listingId,
             fromPlace,
             toPlace,
-            departureAt: new Date(departureAt).toISOString(),
+            departureAt: toIstIso(departureAt) ?? new Date(departureAt).toISOString(),
             price: Number(price),
             ...(note.trim() ? { note: note.trim() } : {}),
           }),
@@ -159,16 +155,12 @@ export function GoodsTransportScheduleManager({
   }
 
   function editSchedule(schedule: Schedule) {
-    const date = new Date(schedule.departureAt);
-    const pad = (value: number) => String(value).padStart(2, "0");
     setEditingId(schedule.id);
     onTabChange("form");
     setListingId(schedule.listingId);
     setFromPlace(schedule.fromPlace);
     setToPlace(schedule.toPlace);
-    setDepartureAt(
-      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`,
-    );
+    setDepartureAt(formatIstInput(schedule.departureAt));
     setPrice(schedule.price);
     setNote(schedule.note ?? "");
     document.getElementById(`${serviceCategory}-schedules`)?.scrollIntoView({ behavior: "smooth" });

@@ -213,7 +213,7 @@ export class CabSchedulesService implements OnModuleInit {
     }
   }
 
-  async listOpen(partnerId?: string) {
+  async listOpen(partnerId?: string, from?: string, to?: string) {
     const query = this.schedules
       .createQueryBuilder('schedule')
       .leftJoinAndSelect('schedule.vehicle', 'vehicle')
@@ -243,6 +243,12 @@ export class CabSchedulesService implements OnModuleInit {
       });
     if (partnerId) {
       query.andWhere('schedule.partner_id = :partnerId', { partnerId });
+    }
+    if (from?.trim()) {
+      query.andWhere('schedule.fromPlace ILIKE :from', { from: `%${from.trim()}%` });
+    }
+    if (to?.trim()) {
+      query.andWhere('schedule.toPlace ILIKE :to', { to: `%${to.trim()}%` });
     }
     const rows = await query
       .orderBy('schedule.departureAt', 'ASC')

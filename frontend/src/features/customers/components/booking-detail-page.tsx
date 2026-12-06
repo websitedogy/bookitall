@@ -182,7 +182,11 @@ export function BookingDetailPage({ id }: { id: string }) {
         </span>
         <dl className="mt-5 divide-y divide-[var(--border)] text-sm">
           <Row label="Total" value={inr(booking.total)} />
+          {booking.createdAt ? <Row label="Booked on" value={formatIstDateTime(booking.createdAt)} /> : null}
           {stayIn && stayOut ? <Row label="Stay" value={`${stayIn} → ${stayOut}`} /> : booking.scheduledAt ? <Row label="When" value={formatIstDateTime(booking.scheduledAt)} /> : null}
+          {booking.serviceStartedAt ? <Row label="Service started" value={formatIstDateTime(booking.serviceStartedAt)} /> : null}
+          {booking.completedAt ? <Row label="Service completed" value={formatIstDateTime(booking.completedAt)} /> : null}
+          {booking.details?.seatsRequested ? <Row label="Seats" value={String(booking.details.seatsRequested)} /> : null}
           {isVendorView && customerPhoneOf(booking) ? <Row label="Customer phone" value={customerPhoneOf(booking)} /> : null}
           {booking.details?.guests ? <Row label="Members" value={String(booking.details.guests)} /> : null}
           {booking.details?.children != null ? (

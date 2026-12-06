@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Armchair, ArrowRight, CalendarClock, MapPin, Pencil } from "lucide-react";
 import { api } from "@/shared/lib/api";
 import { useAuth } from "@/features/auth/store";
-import { formatIstDateTime, inr } from "@/shared/lib/format";
+import { formatIstDateTime, formatIstInput, inr, toIstIso } from "@/shared/lib/format";
 import type { Vehicle } from "@/shared/types/catalog";
 
 type Schedule = {
@@ -60,11 +60,7 @@ export function CabSchedulesManager({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [minimumDeparture] = useState(() => {
-    const date = new Date(Date.now() + 60_000);
-    const pad = (value: number) => String(value).padStart(2, "0");
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  });
+  const [minimumDeparture] = useState(() => formatIstInput(new Date(Date.now() + 60_000)));
 
   useEffect(() => {
     if (!token) return;
@@ -121,8 +117,8 @@ export function CabSchedulesManager({
           vehicleId: selectedVehicle.id,
           fromPlace,
           toPlace,
-          departureAt: new Date(departureAt).toISOString(),
-          arrivalAt: new Date(arrivalAt).toISOString(),
+          departureAt: toIstIso(departureAt) ?? new Date(departureAt).toISOString(),
+          arrivalAt: toIstIso(arrivalAt) ?? new Date(arrivalAt).toISOString(),
           seatsOffered: Number(seatsOffered),
           pricePerSeat: Number(pricePerSeat),
         }),
@@ -156,20 +152,13 @@ export function CabSchedulesManager({
   }
 
   function editSchedule(schedule: Schedule) {
-    const date = new Date(schedule.departureAt);
-    const pad = (value: number) => String(value).padStart(2, "0");
     setEditingId(schedule.id);
     onTabChange("form");
     setVehicleId(schedule.vehicleId);
     setFromPlace(schedule.fromPlace);
     setToPlace(schedule.toPlace);
-    setDepartureAt(
-      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`,
-    );
-    if (schedule.arrivalAt) {
-      const arrival = new Date(schedule.arrivalAt);
-      setArrivalAt(`${arrival.getFullYear()}-${pad(arrival.getMonth()+1)}-${pad(arrival.getDate())}T${pad(arrival.getHours())}:${pad(arrival.getMinutes())}`);
-    } else setArrivalAt("");
+    setDepartureAt(formatIstInput(schedule.departureAt));
+    setArrivalAt(schedule.arrivalAt ? formatIstInput(schedule.arrivalAt) : "");
     setSeatsOffered(String(schedule.seatsOffered));
     setPricePerSeat(String(schedule.pricePerSeat));
     document.getElementById("scheduled-cab-trips")?.scrollIntoView({ behavior: "smooth" });
@@ -326,6 +315,7 @@ export function CabSchedulesManager({
                       <th scope="col" className="px-4 py-3">Route</th>
                       <th scope="col" className="px-4 py-3">Vehicle</th>
                       <th scope="col" className="px-4 py-3">Departure date &amp; time</th>
+                      <th scope="col" className="px-4 py-3">Arrival date &amp; time</th>
                       <th scope="col" className="px-4 py-3">Seats</th>
                       <th scope="col" className="px-4 py-3">Fare</th>
                       <th scope="col" className="px-4 py-3">Status</th>
@@ -340,6 +330,7 @@ export function CabSchedulesManager({
                           <td className="px-4 py-3 font-medium text-[var(--ink)]">{schedule.fromPlace} <span className="text-[var(--ink-soft)]">→</span> {schedule.toPlace}</td>
                           <td className="px-4 py-3 text-[var(--ink-soft)]">{schedule.vehicle?.name ?? "Cab"}</td>
                           <td className="px-4 py-3 whitespace-nowrap text-[var(--ink-soft)]">{dateTime(schedule.departureAt)}</td>
+                          <td className="px-4 py-3 whitespace-nowrap text-[var(--ink-soft)]">{schedule.arrivalAt ? dateTime(schedule.arrivalAt) : "—"}</td>
                           <td className="px-4 py-3 whitespace-nowrap text-[var(--ink-soft)]">{schedule.seatsRemaining}/{schedule.seatsOffered} left</td>
                           <td className="px-4 py-3 whitespace-nowrap font-medium">{inr(schedule.pricePerSeat)} <span className="font-normal text-[var(--ink-soft)]">/ seat</span></td>
                           <td className="px-4 py-3">
@@ -370,7 +361,7 @@ export function CabSchedulesManager({
                       );
                     })}
                     {!schedules.length ? (
-                      <tr><td colSpan={7} className="px-4 py-8 text-center text-sm text-[var(--ink-soft)]">Your posted schedules will appear here.</td></tr>
+                      <tr><td colSpan={8} className="px-4 py-8 text-center text-sm text-[var(--ink-soft)]">Your posted schedules will appear here.</td></tr>
                     ) : null}
                   </tbody>
                 </table>
@@ -381,7 +372,13 @@ export function CabSchedulesManager({
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h3 className="text-lg font-semibold">Seat requests</h3>
-                  <p className="mt-1 text-sm text-[var(--ink-soft)]">Review passengers asking to join your trips.</p>
+                  <p className="mt-1 text-sm text-[var(--ink-soft)]">
+                    Review passengers asking to join your trips. Customer bookings made via Book seats appear in{" "}
+                    <Link href="/vendors/my-orders" className="font-semibold text-[var(--primary)] hover:underline">
+                      My Orders
+                    </Link>
+                    .
+                  </p>
                 </div>
                 <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">{pendingRequests} pending</span>
               </div>

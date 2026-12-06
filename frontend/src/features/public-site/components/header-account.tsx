@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CircleUser, Headphones, LayoutDashboard, LogOut, MessageCircle, Phone, UserRound } from "lucide-react";
+import { CircleUser, Headphones, LayoutDashboard, LogOut, MessageCircle, Phone, Share2, UserRound } from "lucide-react";
 import { useAuth, isPanelRole, type AuthUser } from "@/features/auth/store";
 import { api } from "@/shared/lib/api";
 import { mediaUrl } from "@/shared/lib/stable-image";
@@ -147,6 +147,15 @@ export function HeaderAccount({
             <span className="ml-auto inline-flex shrink-0 items-center rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-700">
               Active
             </span>
+          </Link>
+          <Link
+            href="/account#referral"
+            role="menuitem"
+            className="flex items-center gap-2 px-3 py-2.5 text-sm hover:bg-[var(--background-blue)]"
+            onClick={() => setOpen(false)}
+          >
+            <Share2 className="h-4 w-4 text-[var(--text-muted)]" aria-hidden />
+            Refer &amp; Share App
           </Link>
           {isPanelRole(user.role) ? (
             <Link

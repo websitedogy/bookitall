@@ -259,7 +259,7 @@ export function BookingsList({
                 <div className="min-w-0">
                   <div className="mb-1 flex items-center gap-1.5">
                     <span className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-blue-700 ring-1 ring-blue-200">
-                      Service used
+                      {booking.details?.specialScheduleType ? "Special Schedule" : "Service used"}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[10px] font-medium capitalize text-slate-500">{serviceLabelOf(booking)}</span>
                   </div>
@@ -270,6 +270,12 @@ export function BookingsList({
                   {booking.details?.specialScheduleType ? (
                     <p className="mt-1 text-[12px] text-slate-600">
                       {String(booking.details.pickupLabel ?? booking.details.fromPlace ?? "")} → {String(booking.details.dropLabel ?? booking.details.toPlace ?? "")}
+                      {booking.details.seatsRequested ? ` · ${String(booking.details.seatsRequested)} seat${Number(booking.details.seatsRequested) === 1 ? "" : "s"}` : ""}
+                    </p>
+                  ) : null}
+                  {booking.type !== "HOTEL" && booking.scheduledAt ? (
+                    <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                      Scheduled: {formatDateTime(booking.scheduledAt)}
                     </p>
                   ) : null}
                   {scope === "orders" && location ? (
@@ -469,6 +475,7 @@ function ServiceDuration({ booking }: { booking: Booking }) {
         <div className="min-w-0">
           <p className="font-semibold text-emerald-700">SERVICE COMPLETED</p>
           <p className="mt-1 break-words font-semibold text-slate-800">{formatDateTime(booking.completedAt)}</p>
+          <p className="mt-0.5 text-[11px] font-medium text-slate-500">Duration: {h > 0 ? `${h}h ` : ""}{m}m {sec}s</p>
         </div>
       ) : (
         <div className="min-w-0">

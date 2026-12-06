@@ -24,9 +24,13 @@ export class CabsController {
 
   @Public()
   @Get('schedules')
-  async listSchedules(@Query('partnerId') partnerId?: string) {
+  async listSchedules(
+    @Query('partnerId') partnerId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
     if (!(await this.platformServices.isEnabled('cabs'))) return [];
-    return this.schedules.listOpen(partnerId);
+    return this.schedules.listOpen(partnerId, from, to);
   }
 
   @Get('schedules/mine')

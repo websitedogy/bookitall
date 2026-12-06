@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, LocateFixed } from "lucide-react";
+import { Camera, Check, Copy, Download, LocateFixed, Share2 } from "lucide-react";
 import { useAuth, useAuthHydrated, type AuthUser, type ProfileGender } from "@/features/auth/store";
 import { api, ApiError } from "@/shared/lib/api";
 import { publicEmail } from "@/shared/lib/email";
@@ -302,7 +302,118 @@ export function ProfilePage() {
           {saving ? "Saving…" : "Save"}
         </button>
       </form>
+
+      <ReferralShareCard userId={user.id} />
     </div>
+  );
+}
+
+function ReferralShareCard({ userId }: { userId: string }) {
+  const [copied, setCopied] = useState(false);
+  const [installHint, setInstallHint] = useState("");
+  const referralCode = userId.replace(/-/g, "").slice(0, 8).toUpperCase();
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://bookitall.in";
+  const referralLink = `${origin}/?ref=${encodeURIComponent(referralCode)}`;
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(referralLink);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setInstallHint("Copy the link manually above to share.");
+    }
+  }
+
+  async function shareApp() {
+    const shareText = "Book hotels, tours, cabs & home services on Book It All. Open this link to install the app:";
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: "Book It All",
+          text: shareText,
+          url: referralLink,
+        });
+        return;
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
+      }
+    }
+    await copyLink();
+  }
+
+  async function installApp() {
+    setInstallHint("");
+    if (typeof window === "undefined") return;
+    if (
+      window.matchMedia("(display-mode: standalone)").matches ||
+      Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
+    ) {
+      setInstallHint("Book It All is already installed on this device.");
+      return;
+    }
+    const deferred = window.__biaDeferredPrompt;
+    if (deferred) {
+      try {
+        await deferred.prompt();
+        await deferred.userChoice;
+        window.__biaDeferredPrompt = null;
+        return;
+      } catch {}
+    }
+    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    setInstallHint(
+      isIos
+        ? "In Safari, tap Share then 'Add to Home Screen' to install Book It All."
+        : "Open your browser menu (⋮) and tap 'Install app' or 'Add to Home screen'.",
+    );
+  }
+
+  return (
+    <section id="referral" className="mt-4 rounded-3xl bg-white p-5 ring-1 ring-[var(--border)]">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--primary)]">
+        Refer &amp; Promote
+      </p>
+      <h2 className="mt-1 text-lg font-semibold text-[var(--text)]">Share Book It All app</h2>
+      <p className="mt-1 text-sm text-[var(--text-muted)]">
+        Share your referral link so friends can open and install the Book It All app.
+      </p>
+
+      <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[#f8fafc] px-3.5 py-2.5">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+          Your referral link · Code {referralCode}
+        </p>
+        <p className="mt-1 truncate text-sm font-medium text-[var(--text)]">{referralLink}</p>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => void shareApp()}
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[var(--primary)] px-4 text-sm font-semibold text-white"
+        >
+          <Share2 className="h-4 w-4" aria-hidden />
+          Share link
+        </button>
+        <button
+          type="button"
+          onClick={() => void copyLink()}
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-[var(--border)] bg-white px-4 text-sm font-semibold text-[var(--text)]"
+        >
+          {copied ? <Check className="h-4 w-4 text-emerald-600" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+          {copied ? "Copied!" : "Copy link"}
+        </button>
+        <button
+          type="button"
+          onClick={() => void installApp()}
+          className="col-span-2 inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#0f3d38] px-4 text-sm font-semibold text-white sm:col-span-1"
+        >
+          <Download className="h-4 w-4" aria-hidden />
+          Install app
+        </button>
+      </div>
+      {installHint ? <p className="mt-2.5 text-xs text-[var(--text-muted)]">{installHint}</p> : null}
+    </section>
   );
 }
 
