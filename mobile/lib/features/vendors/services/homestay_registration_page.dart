@@ -104,7 +104,10 @@ class _HomestayRegistrationPageState extends State<HomestayRegistrationPage> wit
     if (_stayType.isEmpty) return 'Select homestay type.';
     if (_rooms.isEmpty) return 'Select at least one room / unit.';
     for (final room in _rooms) {
-      if ((_rates[room] ?? '').isEmpty) return 'Enter per-night rate for $room.';
+      final rate = int.tryParse(_rates[room] ?? '') ?? 0;
+      if ((_rates[room] ?? '').isEmpty || rate <= 0) {
+        return 'Enter a valid per-night rate for $room.';
+      }
     }
     if (_location.text.trim().isEmpty) return 'Detect or enter your current location.';
     if (_district.isEmpty) return 'Select district.';
@@ -125,7 +128,7 @@ class _HomestayRegistrationPageState extends State<HomestayRegistrationPage> wit
     try {
       final info = _districtInfo;
       final rates = _rooms
-          .map((room) => '$room: ₹${_rates[room]} / ${_occupancy[room] ?? '2'} guests / ${_available[room] ?? '1'} units')
+          .map((room) => '$room: ₹${_rates[room]} / ${_occupancy[room] ?? '2'} guests / ${_available[room] ?? '1'} rooms')
           .join('; ');
       final first = _rooms.first;
       final firstRate = _rates[first]?.replaceAll(RegExp(r'[^\d]'), '') ?? '0';

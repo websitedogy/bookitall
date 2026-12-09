@@ -48,6 +48,23 @@ export function stayDatesOf(booking: Booking) {
   return `${inn} → ${out}`;
 }
 
+export function hotelStaySummary(booking: Booking) {
+  if (booking.type !== "HOTEL") return "";
+  const details = booking.details ?? {};
+  const room = String(details.roomName ?? "").trim();
+  const rooms = Number(details.quantity ?? 1);
+  const guests = Number(details.guests ?? 0);
+  const children = Number(details.children ?? 0);
+  return [
+    room || null,
+    Number.isFinite(rooms) && rooms > 0 ? `${rooms} room${rooms === 1 ? "" : "s"}` : null,
+    Number.isFinite(guests) && guests > 0 ? `${guests} member${guests === 1 ? "" : "s"}` : null,
+    Number.isFinite(children) && children > 0 ? `${children} child${children === 1 ? "" : "ren"}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function hotelStatusLabel(booking: Booking) {
   if (booking.type !== "HOTEL") {
     if (booking.status === "CONFIRMED" || booking.status === "ASSIGNED") return "Service Accepted";
@@ -282,6 +299,9 @@ export function BookingsList({
                   ) : null}
                   {stayDatesOf(booking) ? (
                     <p className="mt-1 text-[12px] text-slate-600">Stay {stayDatesOf(booking)}</p>
+                  ) : null}
+                  {hotelStaySummary(booking) ? (
+                    <p className="mt-0.5 text-[12px] text-slate-500">{hotelStaySummary(booking)}</p>
                   ) : null}
                 </div>
                 <div className="shrink-0 text-right">

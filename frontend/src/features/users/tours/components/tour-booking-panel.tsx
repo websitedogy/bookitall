@@ -4,13 +4,14 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/shared/lib/api";
 import { useAuth } from "@/features/auth/store";
+import { defaultDate } from "@/features/cart/pricing";
 import type { Tour } from "@/shared/types/catalog";
 
 export function TourBookingPanel({ tour }: { tour: Tour }) {
   const token = useAuth((s) => s.accessToken);
   const router = useRouter();
   const [travelers, setTravelers] = useState(2);
-  const [travelDate, setTravelDate] = useState("2026-10-02");
+  const [travelDate, setTravelDate] = useState(() => defaultDate(1));
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -18,6 +19,14 @@ export function TourBookingPanel({ tour }: { tour: Tour }) {
     event.preventDefault();
     if (!token) {
       router.push("/login");
+      return;
+    }
+    if (!Number.isInteger(travelers) || travelers < 1) {
+      setError("Travelers must be at least 1");
+      return;
+    }
+    if (!travelDate || travelDate < defaultDate(0)) {
+      setError("Travel date cannot be in the past");
       return;
     }
     setLoading(true);

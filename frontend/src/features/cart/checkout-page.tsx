@@ -256,6 +256,7 @@ export function CheckoutPage() {
                 {item.categoryId === "hotels" && item.checkIn && item.checkOut ? (
                   <span className="block text-xs text-[var(--text-muted)]">
                     {item.roomName ? `${item.roomName} · ` : ""}
+                    {item.quantity} room{item.quantity === 1 ? "" : "s"} ·{" "}
                     {nightsBetween(item.checkIn, item.checkOut)} night{nightsBetween(item.checkIn, item.checkOut) === 1 ? "" : "s"}
                     {item.guests ? ` · ${item.guests} member${item.guests === 1 ? "" : "s"}` : ""}
                     {item.children != null ? (item.children > 0 ? ` · ${item.children} child${item.children === 1 ? "" : "ren"}` : " · No children") : ""}

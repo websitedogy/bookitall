@@ -1,3 +1,17 @@
+class HotelRoomOption {
+  const HotelRoomOption({
+    required this.name,
+    required this.rate,
+    required this.occupancy,
+    required this.available,
+  });
+
+  final String name;
+  final double rate;
+  final int occupancy;
+  final int available;
+}
+
 class BookingDraft {
   const BookingDraft({
     required this.listingId,
@@ -20,6 +34,16 @@ class BookingDraft {
     this.customerLat,
     this.customerLng,
     this.quantity = 1,
+    this.guests,
+    this.children,
+    this.roomName,
+    this.guestName,
+    this.guestPhone,
+    this.selectedService,
+    this.childPolicy = '',
+    this.maxGuests,
+    this.maxGroupSize,
+    this.rooms = const [],
   });
 
   final String listingId;
@@ -42,8 +66,18 @@ class BookingDraft {
   final double? customerLat;
   final double? customerLng;
   final int quantity;
+  final int? guests;
+  final int? children;
+  final String? roomName;
+  final String? guestName;
+  final String? guestPhone;
+  final String? selectedService;
+  final String childPolicy;
+  final int? maxGuests;
+  final int? maxGroupSize;
+  final List<HotelRoomOption> rooms;
 
-  bool get isHotel => categoryId == 'hotels';
+  bool get isHotel => categoryId == 'hotels' || categoryId == 'homestay' || categoryId == 'homestays';
   bool get isTour => categoryId == 'tours';
   bool get isCab => categoryId == 'cabs';
   bool get needsAddress => !isHotel && !isTour;
@@ -65,6 +99,12 @@ class BookingDraft {
         if (dropAddress != null && dropAddress!.isNotEmpty) 'dropAddress': dropAddress,
         if (customerLat != null) 'customerLat': customerLat,
         if (customerLng != null) 'customerLng': customerLng,
+        if (guests != null) 'guests': guests,
+        if (children != null) 'children': children,
+        if (roomName != null && roomName!.isNotEmpty) 'roomName': roomName,
+        if (guestName != null && guestName!.trim().isNotEmpty) 'customerName': guestName!.trim(),
+        if (guestPhone != null && guestPhone!.trim().isNotEmpty) 'customerPhone': guestPhone!.trim(),
+        if (selectedService != null && selectedService!.isNotEmpty) 'selectedService': selectedService,
         'quantity': quantity,
       },
     };

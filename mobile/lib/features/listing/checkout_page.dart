@@ -6,11 +6,7 @@ import '../../theme/app_colors.dart';
 import 'checkout_success_page.dart';
 
 const _methods = [
-  ('UPI', 'UPI', 'GPay, PhonePe, Paytm', Icons.smartphone_outlined),
-  ('CARD', 'Card', 'Visa, Mastercard, RuPay', Icons.credit_card),
-  ('NET_BANKING', 'Net banking', 'All major banks', Icons.account_balance_outlined),
-  ('WALLET', 'Wallet', 'Book It All wallet', Icons.account_balance_wallet_outlined),
-  ('CASH', 'Pay after service', 'Cash / UPI to vendor after work', Icons.payments_outlined),
+  ('CASH', 'Cash on delivery', 'Pay cash after service', Icons.payments_outlined),
 ];
 
 const _banks = [
@@ -40,7 +36,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
   final _cardHolder = TextEditingController();
   final _cardExpiry = TextEditingController();
   final _cardCvv = TextEditingController();
-  String _method = 'UPI';
+  String _method = 'CASH';
   String _bank = 'HDFC';
   BookingQuote? _quote;
   double _wallet = 0;
@@ -162,11 +158,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   @override
   Widget build(BuildContext context) {
-    final payLabel = _method == 'CASH'
-        ? 'Place booking'
-        : _busy
-            ? 'Paying…'
-            : 'Pay ${inr(_total)}';
     return Scaffold(
       backgroundColor: AppColors.cream,
       appBar: AppBar(title: const Text('Checkout')),
@@ -181,8 +172,22 @@ class _CheckoutPageState extends State<CheckoutPage> {
               children: [
                 const Text('Contact', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                 const SizedBox(height: 8),
-                Text(SessionStore.fullName ?? '—'),
-                Text(SessionStore.phone ?? '', style: const TextStyle(color: AppColors.textMuted)),
+                Text(widget.draft.guestName?.trim().isNotEmpty == true ? widget.draft.guestName!.trim() : (SessionStore.fullName ?? '—')),
+                Text(widget.draft.guestPhone?.trim().isNotEmpty == true ? widget.draft.guestPhone!.trim() : (SessionStore.phone ?? ''), style: const TextStyle(color: AppColors.textMuted)),
+                if (widget.draft.isHotel) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    [
+                      if ((widget.draft.roomName ?? '').isNotEmpty) widget.draft.roomName!,
+                      '${widget.draft.quantity} room${widget.draft.quantity == 1 ? '' : 's'}',
+                      if (widget.draft.guests != null) '${widget.draft.guests} member${widget.draft.guests == 1 ? '' : 's'}',
+                      if ((widget.draft.children ?? 0) > 0) '${widget.draft.children} child${widget.draft.children == 1 ? '' : 'ren'}',
+                    ].join(' · '),
+                    style: const TextStyle(color: AppColors.textMuted),
+                  ),
+                  if (widget.draft.checkIn != null && widget.draft.checkOut != null)
+                    Text('${widget.draft.checkIn} → ${widget.draft.checkOut}', style: const TextStyle(color: AppColors.textMuted)),
+                ],
               ],
             ),
           ),
@@ -339,7 +344,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     minimumSize: const Size.fromHeight(48),
                     shape: const StadiumBorder(),
                   ),
-                  child: Text(_busy && _method != 'CASH' ? 'Paying…' : payLabel),
+                  child: Text(_busy ? 'Placing booking…' : 'Place booking'),
                 ),
                 const SizedBox(height: 8),
                 Text(

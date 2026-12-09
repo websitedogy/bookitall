@@ -178,6 +178,13 @@ export function BookingDetailPage({ id }: { id: string }) {
           {booking.completedAt ? <Row label="Service completed" value={formatIstDateTime(booking.completedAt)} /> : null}
           {booking.details?.seatsRequested ? <Row label="Seats" value={String(booking.details.seatsRequested)} /> : null}
           {isVendorView && customerPhoneOf(booking) ? <Row label="Customer phone" value={customerPhoneOf(booking)} /> : null}
+          {booking.details?.roomName ? <Row label="Room" value={String(booking.details.roomName)} /> : null}
+          {booking.type === "HOTEL" && booking.details?.quantity ? (
+            <Row
+              label="Rooms"
+              value={`${String(booking.details.quantity)} room${Number(booking.details.quantity) === 1 ? "" : "s"}`}
+            />
+          ) : null}
           {booking.details?.guests ? <Row label="Members" value={String(booking.details.guests)} /> : null}
           {booking.details?.children != null ? (
             <Row label="Children" value={Number(booking.details.children) > 0 ? String(booking.details.children) : "None"} />

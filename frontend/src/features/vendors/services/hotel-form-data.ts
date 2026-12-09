@@ -34,7 +34,7 @@ export const HOTEL_CHECK_POLICIES = ["Standard", "Flexible", "Strict"] as const;
 
 export const HOTEL_ROOMS = ["Single Room", "Double Room", "Deluxe Room", "Family Room", "Suite", "Dormitory"] as const;
 
-export const ROOM_OCCUPANCY = ["1", "2", "3", "4", "5", "6"] as const;
+export const ROOM_OCCUPANCY = ["1", "2", "3", "4", "5", "6", "8", "10", "12"] as const;
 
 export const ROOMS_AVAILABLE = ["1", "2", "3", "4", "5", "6", "8", "10", "12", "15", "20"] as const;
 

@@ -9,8 +9,8 @@ export function taxRate(categoryId: string) {
 
 export function nightsBetween(checkIn?: string, checkOut?: string) {
   if (!checkIn || !checkOut) return 1;
-  const a = new Date(checkIn);
-  const b = new Date(checkOut);
+  const a = new Date(`${checkIn.slice(0, 10)}T00:00:00`);
+  const b = new Date(`${checkOut.slice(0, 10)}T00:00:00`);
   const nights = Math.round((b.getTime() - a.getTime()) / 86400000);
   return nights < 1 ? 1 : nights;
 }
@@ -18,10 +18,7 @@ export function nightsBetween(checkIn?: string, checkOut?: string) {
 export function lineSubtotal(item: CartItem) {
   if (item.categoryId === "hotels") {
     const nights = nightsBetween(item.checkIn, item.checkOut);
-    const included = item.includedGuests ?? item.guests ?? 1;
-    const extraGuests = Math.max(0, (item.guests || 1) - included);
-    const extra = extraGuests * (item.extraGuestCharge || 0) * nights;
-    return item.unitPrice * nights * item.quantity + extra;
+    return item.unitPrice * nights * item.quantity;
   }
   if (item.categoryId === "tours") {
     return item.unitPrice * (item.travelers || item.quantity);

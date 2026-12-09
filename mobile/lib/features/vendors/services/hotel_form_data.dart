@@ -28,7 +28,7 @@ const hotelCheckPolicies = ['Standard', 'Flexible', 'Strict'];
 
 const hotelRooms = ['Single Room', 'Double Room', 'Deluxe Room', 'Family Room', 'Suite', 'Dormitory'];
 
-const roomOccupancy = ['1', '2', '3', '4', '5', '6'];
+const roomOccupancy = ['1', '2', '3', '4', '5', '6', '8', '10', '12'];
 
 const roomsAvailable = ['1', '2', '3', '4', '5', '6', '8', '10', '12', '15', '20'];
 

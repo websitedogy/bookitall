@@ -54,17 +54,36 @@ export function CartPage() {
                   </button>
                 </div>
                 <div className="mt-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2 rounded-full bg-[var(--background-blue)] px-1 py-1">
-                    <button type="button" className="inline-flex h-7 w-7 items-center justify-center" onClick={() => setQuantity(item.key, item.quantity - 1)}>
-                      <Minus className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="min-w-16 px-1 text-center text-xs font-semibold">
-                      {item.quantity} {quantityLabel(item.categoryId).toLowerCase()}
-                    </span>
-                    <button type="button" className="inline-flex h-7 w-7 items-center justify-center" onClick={() => setQuantity(item.key, item.quantity + 1)}>
-                      <Plus className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+                  {(() => {
+                    const isHotel = item.categoryId === "hotels";
+                    const maxQty = isHotel && item.maxRooms ? item.maxRooms : 99;
+                    const totalPersons = isHotel ? (item.guests ?? 1) + (item.children ?? 0) : 0;
+                    const minRooms = isHotel && item.includedGuests ? Math.max(1, Math.ceil(totalPersons / item.includedGuests)) : 1;
+                    const disableMinus = isHotel && item.quantity <= minRooms && item.quantity > 1;
+                    return (
+                      <div className="flex items-center gap-2 rounded-full bg-[var(--background-blue)] px-1 py-1">
+                        <button
+                          type="button"
+                          disabled={disableMinus}
+                          className="inline-flex h-7 w-7 items-center justify-center disabled:opacity-40"
+                          onClick={() => setQuantity(item.key, item.quantity - 1)}
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="min-w-16 px-1 text-center text-xs font-semibold">
+                          {item.quantity} {quantityLabel(item.categoryId).toLowerCase()}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={item.quantity >= maxQty}
+                          className="inline-flex h-7 w-7 items-center justify-center disabled:opacity-40"
+                          onClick={() => setQuantity(item.key, Math.min(maxQty, item.quantity + 1))}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })()}
                   <p className="text-sm font-semibold">{inr(lineTotal(item))}</p>
                 </div>
               </div>

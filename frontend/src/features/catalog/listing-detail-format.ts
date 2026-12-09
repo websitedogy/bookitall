@@ -42,7 +42,9 @@ export function parseRoomRates(value: string): RoomRateRow[] | null {
   if (!parts.length) return null;
   const rows: RoomRateRow[] = [];
   for (const part of parts) {
-    const match = part.match(/^(.+?):\s*(?:₹|Rs\.?|INR)?\s*([\d,]+)\s*\/\s*(\d+)\s*guests?\s*\/\s*(\d+)\s*rooms?$/i);
+    const match = part.match(
+      /^(.+?):\s*(?:₹|Rs\.?|INR)?\s*([\d,]+)\s*\/\s*(\d+)(?:\s*guests?)*\s*\/\s*(\d+)\s*(?:rooms?|units?|beds?)$/i,
+    );
     if (!match) continue;
     rows.push({
       name: match[1].trim(),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Check, Loader2, LocateFixed, MapPin, X } from "lucide-react";
@@ -31,11 +31,20 @@ export type BookableListing = {
   price?: string;
   priceUnit?: string;
   extraGuestCharge?: number;
+  childPolicy?: string;
+  maxGuests?: number;
+  maxGroupSize?: number;
   bookable?: boolean;
   status?: string;
   rooms?: BookableRoom[];
   details?: { key: string; label: string; value: string }[];
 };
+
+function dateAfter(date: string, days: number) {
+  const value = new Date(`${date}T00:00:00`);
+  value.setDate(value.getDate() + days);
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+}
 
 function soonSlot() {
   const d = new Date();
@@ -51,20 +60,21 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   const servicesRaw = listing.details?.find((item) =>
     ["servicesoffered", "services_offered"].includes(item.key.replace(/[^a-z]/gi, "").toLowerCase())
   )?.value ?? "";
-  const pricingRaw = listing.details?.find((item) => item.key === "servicePricing")?.value ?? "";
+  const pricingRaw =
+    listing.details?.find((item) => ["servicePricing", "products", "foodTypes"].includes(item.key))?.value ?? "";
   let servicePrices: { name: string; amount: number }[] = [];
   try {
     const parsed = JSON.parse(pricingRaw);
     if (Array.isArray(parsed)) {
       servicePrices = parsed
-        .filter((item) => item && typeof item.name === "string" && Number(item.amount) > 0)
-        .map((item) => ({ name: item.name.trim(), amount: Number(item.amount) }));
+        .filter((item) => item && typeof item.name === "string" && Number(item.amount ?? item.price) > 0)
+        .map((item) => ({ name: item.name.trim(), amount: Number(item.amount ?? item.price) }));
     }
   } catch {}
   if (!servicePrices.length && servicesRaw) {
     servicePrices = servicesRaw.split(/[,;\n]+/).map((entry) => {
-      const match = entry.trim().match(/^(.*?)\s*₹\s*([\d.]+)$/);
-      return match ? { name: match[1].trim(), amount: Number(match[2]) } : null;
+      const match = entry.trim().match(/^(.*?)\s*₹\s*([\d.,]+)$/);
+      return match ? { name: match[1].trim(), amount: Number(match[2].replace(/,/g, "")) } : null;
     }).filter((item): item is { name: string; amount: number } => Boolean(item && item.name && item.amount > 0));
   }
   const serviceOptions = servicePrices.length
@@ -77,10 +87,19 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   const defaultPrice = selectedServicePrice ?? listing.unitPrice ?? (listing.price ? Number(listing.price) : 0);
   const unitPrice = selectedRoom?.rate || defaultPrice;
   const canBook = Boolean(listing.bookable && unitPrice > 0);
-  const isHotel = listing.categoryId === "hotels";
+  const isHotel = listing.categoryId === "hotels" || listing.categoryId === "homestay" || listing.categoryId === "homestays";
   const isTour = listing.categoryId === "tours";
   const isCab = listing.categoryId === "cabs";
   const isStay = isHotel || isTour;
+
+  const availableRooms = Math.max(1, parseInt(String(selectedRoom?.available ?? "1"), 10) || 1);
+  const maxPerRoom = Math.max(1, parseInt(String(selectedRoom?.guests ?? listing.maxGuests ?? "2"), 10) || 2);
+  const childrenAllowed = !/not\s*allowed|no\s*children/i.test(listing.childPolicy ?? "");
+  const [roomsCount, setRoomsCount] = useState(1);
+  const effectiveRoomsCount = Math.min(Math.max(1, roomsCount), availableRooms);
+  const maxTotalPersons = maxPerRoom * effectiveRoomsCount;
+  const maxTravelers = listing.maxGroupSize && listing.maxGroupSize > 0 ? listing.maxGroupSize : 50;
+  const [travelers, setTravelers] = useState(1);
 
   const [scheduledAt, setScheduledAt] = useState(defaultSlot(1));
   const [checkIn, setCheckIn] = useState(isHotel ? "" : defaultDate(1));
@@ -94,7 +113,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [guests, setGuests] = useState("1");
-  const [hasChildren, setHasChildren] = useState<"" | "yes" | "no">("");
+  const [hasChildren, setHasChildren] = useState<"" | "yes" | "no">(childrenAllowed ? "" : "no");
   const [childrenCount, setChildrenCount] = useState("");
   const [hotelStep, setHotelStep] = useState<"rooms" | "guest">("rooms");
   const guestFilled = useRef(false);
@@ -116,28 +135,37 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
     if (digits) setGuestPhone(digits);
   }, [user]);
 
-  const stayQuote = useMemo(() => {
+  const effectiveGuests = Math.min(Math.max(1, Number(guests) || 1), maxTotalPersons);
+  const remainingForChildren = Math.max(0, maxTotalPersons - effectiveGuests);
+  const effectiveHasChildren: "" | "yes" | "no" = !childrenAllowed
+    ? "no"
+    : hasChildren === "yes" && remainingForChildren < 1
+      ? "no"
+      : hasChildren;
+  const effectiveChildrenCount =
+    effectiveHasChildren === "yes"
+      ? String(Math.min(Math.max(1, Number(childrenCount) || 1), Math.max(1, remainingForChildren)))
+      : "";
+
+  const stayQuote = (() => {
     if (!isHotel || !checkIn || !checkOut) return null;
-    const nights = Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / 86400000);
+    const nights = Math.round((new Date(`${checkOut}T00:00:00`).getTime() - new Date(`${checkIn}T00:00:00`).getTime()) / 86400000);
     if (!Number.isFinite(nights) || nights < 1) return null;
-    const included = Number(selectedRoom?.guests) || 1;
-    const guestCount = Math.max(1, Number(guests) || 1);
-    const extraGuests = Math.max(0, guestCount - included);
-    const extraRate = listing.extraGuestCharge || 0;
-    const roomTotal = unitPrice * nights;
-    const extraTotal = extraGuests * extraRate * nights;
-    return { nights, extraGuests, extraRate, roomTotal, extraTotal, total: roomTotal + extraTotal };
-  }, [isHotel, checkIn, checkOut, guests, selectedRoom, unitPrice, listing.extraGuestCharge]);
-  const estimate = stayQuote?.total ?? unitPrice;
+    const roomTotal = unitPrice * nights * effectiveRoomsCount;
+    return { nights, roomsCount: effectiveRoomsCount, roomTotal, total: roomTotal };
+  })();
+  const estimate = stayQuote?.total ?? (isTour ? unitPrice * travelers : unitPrice);
 
   function exactAddress() {
     return withBuildingDetails(houseNumber, buildingName, isCab ? pickupAddress || address : address);
   }
 
   function toCartItem(when: string, extras?: { address?: string; lat?: number; lng?: number }) {
-    if (isHotel && new Date(checkOut).getTime() <= new Date(checkIn).getTime()) {
+    if (isHotel && new Date(`${checkOut}T00:00:00`).getTime() <= new Date(`${checkIn}T00:00:00`).getTime()) {
       throw new Error("Check-out must be after check-in");
     }
+    const parsedGuests = Math.max(1, effectiveGuests);
+    const parsedChildren = childrenAllowed && effectiveHasChildren === "yes" ? Math.max(1, Number(effectiveChildrenCount) || 1) : 0;
     return {
       listingId: listing.id,
       title: listing.title,
@@ -148,25 +176,28 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
       category: listing.category,
       unitPrice,
       priceUnit: listing.priceUnit || "",
-      quantity: 1,
+      quantity: isHotel ? effectiveRoomsCount : 1,
       scheduledAt: isHotel ? undefined : when,
       address: isHotel ? extras?.address || exactAddress() : isTour ? undefined : exactAddress(),
       notes: [
-        selectedRoom ? `${selectedRoom.name} · ${selectedRoom.guests} members · ${selectedRoom.available} available` : "",
+        selectedRoom ? `${selectedRoom.name} · ${effectiveRoomsCount} room${effectiveRoomsCount === 1 ? "" : "s"} · max ${selectedRoom.guests} persons/room` : "",
         selectedService ? `Selected service: ${selectedService}` : "",
-        isHotel ? (hasChildren === "yes" ? `Children: ${Math.max(1, Number(childrenCount) || 1)}` : "Children: none") : "",
+        isHotel ? (parsedChildren > 0 ? `Children: ${parsedChildren}` : "Children: none") : "",
         notes,
       ].filter(Boolean).join("\n"),
       guestName: isHotel ? guestName.trim() : undefined,
       guestPhone: isHotel ? guestPhone.replace(/\D/g, "").slice(-10) : undefined,
-      guests: isHotel ? Math.max(1, Number(guests) || 1) : undefined,
-      children: isHotel ? (hasChildren === "yes" ? Math.max(1, Number(childrenCount) || 1) : 0) : undefined,
+      guests: isHotel ? parsedGuests : undefined,
+      children: isHotel ? parsedChildren : undefined,
       roomName: isHotel ? selectedRoom?.name : undefined,
-      includedGuests: isHotel ? Number(selectedRoom?.guests) || undefined : undefined,
+      includedGuests: isHotel ? maxPerRoom : undefined,
+      maxRooms: isHotel ? availableRooms : undefined,
+      childPolicy: isHotel ? listing.childPolicy : undefined,
       extraGuestCharge: isHotel ? listing.extraGuestCharge || 0 : undefined,
       checkIn: isHotel ? checkIn : undefined,
       checkOut: isHotel ? checkOut : undefined,
-      travelers: isTour ? 1 : undefined,
+      travelers: isTour ? travelers : undefined,
+      selectedService: !isStay && !isCab && selectedService ? selectedService : undefined,
       pickupAddress: isCab ? exactAddress() : undefined,
       dropAddress: isCab ? dropAddress : undefined,
       customerLat: extras?.lat,
@@ -289,22 +320,28 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
       setFormError("Enter a 10-digit mobile number.");
       return;
     }
-    const count = Math.max(1, Number(guests) || 1);
-    if (count > 20) {
-      setFormError("Enter up to 20 members.");
+    if (effectiveRoomsCount < 1 || effectiveRoomsCount > availableRooms) {
+      setFormError(`Choose between 1 and ${availableRooms} room(s).`);
       return;
     }
-    if (hasChildren !== "yes" && hasChildren !== "no") {
+    const count = effectiveGuests;
+    if (!Number.isInteger(count) || count < 1) {
+      setFormError("Enter at least 1 member.");
+      return;
+    }
+    if (childrenAllowed && effectiveHasChildren !== "yes" && effectiveHasChildren !== "no") {
       setFormError("Say if any children are staying.");
       return;
     }
-    const childCount = hasChildren === "yes" ? Number(childrenCount) : 0;
-    if (hasChildren === "yes" && (!Number.isFinite(childCount) || childCount < 1)) {
+    const childCount = childrenAllowed && effectiveHasChildren === "yes" ? Number(effectiveChildrenCount) : 0;
+    if (childrenAllowed && effectiveHasChildren === "yes" && (!Number.isInteger(childCount) || childCount < 1)) {
       setFormError("Enter how many children.");
       return;
     }
-    if (childCount > 20) {
-      setFormError("Enter up to 20 children.");
+    if (count + childCount > maxTotalPersons) {
+      setFormError(
+        `This room allows up to ${maxPerRoom} person(s) per room (max ${maxTotalPersons} total for ${effectiveRoomsCount} room(s)).`,
+      );
       return;
     }
     try {
@@ -400,10 +437,28 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
             <p className="text-sm font-semibold text-[#12241f]">{selectedRoom?.name || "Room"} · {inr(unitPrice)} per night</p>
             <div className="grid grid-cols-2 gap-2">
               <Field label="Check-in">
-                <input type="date" value={checkIn} min={defaultDate(0)} onChange={(e) => setCheckIn(e.target.value)} className={stayInput} />
+                <input
+                  type="date"
+                  value={checkIn}
+                  min={defaultDate(0)}
+                  onChange={(e) => {
+                    const nextIn = e.target.value;
+                    setCheckIn(nextIn);
+                    if (nextIn && (!checkOut || checkOut <= nextIn)) {
+                      setCheckOut(dateAfter(nextIn, 1));
+                    }
+                  }}
+                  className={stayInput}
+                />
               </Field>
               <Field label="Check-out">
-                <input type="date" value={checkOut} min={checkIn || defaultDate(0)} onChange={(e) => setCheckOut(e.target.value)} className={stayInput} />
+                <input
+                  type="date"
+                  value={checkOut}
+                  min={checkIn ? dateAfter(checkIn, 1) : defaultDate(1)}
+                  onChange={(e) => setCheckOut(e.target.value)}
+                  className={stayInput}
+                />
               </Field>
             </div>
             <Field label="Your name">
@@ -418,50 +473,108 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
                 className={stayInput}
               />
             </Field>
-            <Field label="Members">
-              <input
-                inputMode="numeric"
-                value={guests}
-                onChange={(e) => setGuests(e.target.value.replace(/\D/g, "").slice(0, 2))}
-                className={stayInput}
-              />
-            </Field>
-            <div>
-              <p className="text-[12px] font-medium text-[#5b6e68]">Children staying?</p>
-              <div className="mt-1.5 grid grid-cols-2 gap-2">
-                {(
-                  [
-                    ["no", "No"],
-                    ["yes", "Yes"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => {
-                      setHasChildren(id);
-                      if (id === "no") setChildrenCount("");
-                    }}
-                    className={`h-11 rounded-xl text-sm font-semibold ring-1 ${
-                      hasChildren === id ? "bg-[#f3faf7] text-[#0f3d38] ring-[#0f766e]" : "bg-white text-[#12241f] ring-[#eadfcd]"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {hasChildren === "yes" ? (
-              <Field label="How many children">
-                <input
-                  inputMode="numeric"
-                  value={childrenCount}
-                  onChange={(e) => setChildrenCount(e.target.value.replace(/\D/g, "").slice(0, 2))}
-                  placeholder="Number of children"
+            <div className="grid grid-cols-2 gap-2">
+              <Field label={`Rooms (${availableRooms} available)`}>
+                <select
+                  value={effectiveRoomsCount}
+                  onChange={(e) => {
+                    setRoomsCount(Number(e.target.value));
+                    setFormError("");
+                  }}
                   className={stayInput}
-                />
+                >
+                  {Array.from({ length: availableRooms }, (_, index) => index + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {n} room{n === 1 ? "" : "s"}
+                    </option>
+                  ))}
+                </select>
               </Field>
-            ) : null}
+              <Field label={`Members (max ${maxTotalPersons})`}>
+                <select
+                  value={effectiveGuests}
+                  onChange={(e) => {
+                    setGuests(e.target.value);
+                    setFormError("");
+                  }}
+                  className={stayInput}
+                >
+                  {Array.from({ length: maxTotalPersons }, (_, index) => index + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {n} member{n === 1 ? "" : "s"}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <p className="text-[11px] font-medium text-[#5b6e68]">
+              Vendor allows up to {maxPerRoom} person{maxPerRoom === 1 ? "" : "s"} per room ({maxTotalPersons} total for {effectiveRoomsCount} room{effectiveRoomsCount === 1 ? "" : "s"}).
+            </p>
+            {childrenAllowed ? (
+              <>
+                <div>
+                  <p className="text-[12px] font-medium text-[#5b6e68]">Children staying?</p>
+                  <div className="mt-1.5 grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        ["no", "No"],
+                        ["yes", "Yes"],
+                      ] as const
+                    ).map(([id, label]) => {
+                      const disabledYes = id === "yes" && remainingForChildren < 1;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          disabled={disabledYes}
+                          onClick={() => {
+                            setHasChildren(id);
+                            if (id === "no") setChildrenCount("");
+                            else if (!childrenCount) setChildrenCount("1");
+                            setFormError("");
+                          }}
+                          className={`h-11 rounded-xl text-sm font-semibold ring-1 disabled:opacity-45 ${
+                            effectiveHasChildren === id ? "bg-[#f3faf7] text-[#0f3d38] ring-[#0f766e]" : "bg-white text-[#12241f] ring-[#eadfcd]"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {remainingForChildren < 1 ? (
+                    <p className="mt-1 text-[11px] text-[#7a6a52]">
+                      Room capacity is full. Reduce members or select more rooms to include children.
+                    </p>
+                  ) : null}
+                </div>
+                {effectiveHasChildren === "yes" ? (
+                  <Field label="How many children">
+                    <select
+                      value={effectiveChildrenCount}
+                      onChange={(e) => {
+                        setChildrenCount(e.target.value);
+                        setFormError("");
+                      }}
+                      className={stayInput}
+                    >
+                      {Array.from(
+                        { length: Math.max(1, remainingForChildren) },
+                        (_, index) => index + 1,
+                      ).map((n) => (
+                        <option key={n} value={n}>
+                          {n} child{n === 1 ? "" : "ren"}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                ) : null}
+              </>
+            ) : (
+              <p className="rounded-xl bg-[#fbf9f4] px-3 py-2 text-[12px] text-[#7a6a52] ring-1 ring-[#eadfcd]">
+                Children are not allowed at this property.
+              </p>
+            )}
             <Field label="Notes">
               <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Any special request" className={stayInput} />
             </Field>
@@ -469,13 +582,8 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
               {stayQuote ? (
                 <>
                   <p className="text-[13px] text-[#5b6e68]">
-                    {stayQuote.nights} night{stayQuote.nights === 1 ? "" : "s"} × {inr(unitPrice)}
+                    {stayQuote.nights} night{stayQuote.nights === 1 ? "" : "s"} × {effectiveRoomsCount} room{effectiveRoomsCount === 1 ? "" : "s"} × {inr(unitPrice)}
                   </p>
-                  {stayQuote.extraGuests > 0 && stayQuote.extraRate > 0 ? (
-                    <p className="mt-1 text-[13px] text-[#5b6e68]">
-                      {stayQuote.extraGuests} extra member{stayQuote.extraGuests === 1 ? "" : "s"} × {inr(stayQuote.extraRate)} × {stayQuote.nights} night{stayQuote.nights === 1 ? "" : "s"}
-                    </p>
-                  ) : null}
                   <p className="mt-1 text-sm font-semibold text-[#0f3d38]">Charge {inr(stayQuote.total)} before tax</p>
                 </>
               ) : (
@@ -513,6 +621,21 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
                   );
                 })}
               </div>
+            ) : null}
+            {!isHotel ? (
+              <Field label={listing.maxGroupSize ? `Travelers (max ${listing.maxGroupSize})` : "Travelers"}>
+                <select
+                  value={Math.min(travelers, maxTravelers)}
+                  onChange={(e) => setTravelers(Number(e.target.value))}
+                  className={stayInput}
+                >
+                  {Array.from({ length: maxTravelers }, (_, index) => index + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {n} traveler{n === 1 ? "" : "s"}
+                    </option>
+                  ))}
+                </select>
+              </Field>
             ) : null}
             {!isHotel && pickingTime ? (
               <Field label="Travel date">

@@ -87,6 +87,23 @@ function extraGuestAmount(listing: ListingDetail) {
   return Number.isFinite(amount) && amount > 0 ? amount : 0;
 }
 
+function detailText(listing: ListingDetail, key: string) {
+  return listing.details?.find((row) => row.key === key)?.value ?? "";
+}
+
+function listingMaxGuests(listing: ListingDetail) {
+  const raw = detailText(listing, "maxGuests");
+  const match = raw.match(/\d+/);
+  const n = match ? Number(match[0]) : 0;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+function tourMaxGroupSize(listing: ListingDetail) {
+  const raw = detailText(listing, "maxGroupSize") || detailText(listing, "groupSize");
+  const nums = raw.match(/\d+/g)?.map(Number).filter((n) => Number.isFinite(n) && n > 0) ?? [];
+  return nums.length ? Math.max(...nums) : undefined;
+}
+
 function bookableRooms(listing: ListingDetail) {
   if (listing.categoryId !== "hotels" && listing.categoryId !== "homestay") return [];
   const raw = listing.details?.find((row) => row.key === "roomRates")?.value ?? "";
@@ -273,7 +290,16 @@ export function ListingDetailView({ id, initial }: { id: string; initial?: Listi
               Schedule Cab
             </Link>
           ) : null}
-          <ListingBookingCard listing={{ ...listing, rooms: bookableRooms(listing), extraGuestCharge: extraGuestAmount(listing) }} />
+          <ListingBookingCard
+            listing={{
+              ...listing,
+              rooms: bookableRooms(listing),
+              extraGuestCharge: extraGuestAmount(listing),
+              childPolicy: detailText(listing, "childPolicy"),
+              maxGuests: listingMaxGuests(listing),
+              maxGroupSize: tourMaxGroupSize(listing),
+            }}
+          />
         </ListingInfoTabs>
       </aside>
       </article>

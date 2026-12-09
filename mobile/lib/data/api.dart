@@ -807,6 +807,10 @@ class ListingDetailData {
     this.isOwner = false,
     this.photoUrls = const [],
     this.details = const [],
+    this.rooms = const [],
+    this.childPolicy = '',
+    this.maxGuests,
+    this.maxGroupSize,
   });
 
   final CustomerAd ad;
@@ -819,6 +823,40 @@ class ListingDetailData {
   final bool isOwner;
   final List<String> photoUrls;
   final List<ListingField> details;
+  final List<HotelRoomOption> rooms;
+  final String childPolicy;
+  final int? maxGuests;
+  final int? maxGroupSize;
+}
+
+List<HotelRoomOption> parseMobileRoomRates(String raw) {
+  if (raw.trim().isEmpty) return const [];
+  final out = <HotelRoomOption>[];
+  for (final part in raw.split(';')) {
+    final trimmed = part.trim();
+    if (trimmed.isEmpty) continue;
+    final colon = trimmed.indexOf(':');
+    if (colon == -1) continue;
+    final name = trimmed.substring(0, colon).trim();
+    final rest = trimmed.substring(colon + 1).trim();
+    if (name.isEmpty) continue;
+    final bits = rest.split('/').map((b) => b.trim()).toList();
+    final rateStr = (bits.isNotEmpty ? bits[0] : '').replaceAll(RegExp(r'[^\d.]'), '');
+    final rate = double.tryParse(rateStr) ?? 0;
+    final occMatch = RegExp(r'\d+').firstMatch(bits.length > 1 ? bits[1] : '');
+    final availMatch = RegExp(r'\d+').firstMatch(bits.length > 2 ? bits[2] : '');
+    final occ = int.tryParse(occMatch?.group(0) ?? '') ?? 2;
+    final avail = int.tryParse(availMatch?.group(0) ?? '') ?? 1;
+    if (rate > 0) {
+      out.add(HotelRoomOption(
+        name: name,
+        rate: rate,
+        occupancy: occ < 1 ? 2 : occ,
+        available: avail < 1 ? 1 : avail,
+      ));
+    }
+  }
+  return out;
 }
 
 Future<ListingDetailData> fetchListingDetail(String id) async {
@@ -858,6 +896,18 @@ Future<ListingDetailData> fetchListingDetail(String id) async {
       }
     }
   }
+  String detailValue(String key) {
+    for (final item in details) {
+      if (item.key == key) return item.value;
+    }
+    return '';
+  }
+
+  final maxGuestsMatch = RegExp(r'\d+').firstMatch(detailValue('maxGuests'));
+  final groupRaw = detailValue('maxGroupSize').isNotEmpty ? detailValue('maxGroupSize') : detailValue('groupSize');
+  final groupMatches = RegExp(r'\d+').allMatches(groupRaw).map((m) => int.tryParse(m.group(0) ?? '') ?? 0).where((n) => n > 0).toList();
+  final maxGroup = groupMatches.isEmpty ? null : groupMatches.reduce((a, b) => a > b ? a : b);
+
   return ListingDetailData(
     ad: ads.isNotEmpty
         ? ads.first
@@ -871,6 +921,10 @@ Future<ListingDetailData> fetchListingDetail(String id) async {
     isOwner: _asBool(row['isOwner']) || '${row['partnerId'] ?? ''}' == (SessionStore.userId ?? ''),
     photoUrls: photos,
     details: details,
+    rooms: parseMobileRoomRates(detailValue('roomRates')),
+    childPolicy: detailValue('childPolicy'),
+    maxGuests: maxGuestsMatch == null ? null : int.tryParse(maxGuestsMatch.group(0) ?? ''),
+    maxGroupSize: maxGroup,
   );
 }
 

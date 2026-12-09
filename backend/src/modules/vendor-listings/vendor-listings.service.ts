@@ -19,6 +19,10 @@ import { PlatformServicesService } from '../platform-services/platform-services.
 import { geocodeIndiaAddress, isUsableCoord } from '../../common/utils/geocode';
 import { vendorListingCanonicalPath } from '../../common/utils/listing-path';
 import { NotificationType } from '../../common/enums/notification.enum';
+import { Hotel } from '../hotels/entities/hotel.entity';
+import { HotelRoomType } from '../hotels/entities/hotel-room-type.entity';
+import { parseMaxGuestsValue, parseRoomRates } from '../hotels/room-rates.util';
+import { slugify } from '../../common/utils/slugify';
 
 const FORMS: Record<string, { required: string[]; titleField: string; partnerType: PartnerType }> = {
   cabs: { required: ['shopName', 'mobileNumber', 'cabType', 'bookingType', 'price', 'priceUnit', 'district', 'coverageType'], titleField: 'shopName', partnerType: PartnerType.CAB },
@@ -429,6 +433,12 @@ export class VendorListingsService {
     listing.reviewedAt = null;
     listing.reviewedBy = null;
     const saved = await this.listings.save(listing);
+    if (this.isStayCategory(saved.category) && saved.catalogId) {
+      await this.dataSource.getRepository(Hotel).update(
+        { id: saved.catalogId },
+        { isActive: false },
+      );
+    }
     await this.notifyNewPost(saved);
     return saved;
   }
@@ -632,7 +642,7 @@ export class VendorListingsService {
       longitude: String(pin.lng),
     };
     await this.listings.save(row);
-    if (row.category === 'hotels' && row.catalogId) {
+    if (this.isStayCategory(row.category) && row.catalogId) {
       await this.listings.query(
         `UPDATE hotels SET latitude = $1, longitude = $2 WHERE id = $3 AND deleted_at IS NULL`,
         [pin.lat, pin.lng, row.catalogId],
@@ -696,16 +706,12 @@ export class VendorListingsService {
     row.status = ListingStatus.ACCEPTED;
     row.reviewedAt = new Date();
     row.reviewedBy = adminId;
-    if (!row.catalogId) {
+    if (this.isStayCategory(row.category)) {
+      row.catalogId = await this.syncHotelCatalog(row);
+    } else if (!row.catalogId) {
       row.catalogId = await this.createCatalog(row);
     }
     await this.listings.save(row);
-    if (row.category === 'hotels' && row.catalogId) {
-      await this.listings.query(
-        `UPDATE hotels SET is_active = true WHERE id = $1 AND deleted_at IS NULL`,
-        [row.catalogId],
-      );
-    }
     const owner = await this.users.getOrFail(row.userId);
     if (owner.status === UserStatus.PENDING_VERIFICATION || owner.status === UserStatus.INACTIVE) {
       await this.users.setStatus(row.userId, UserStatus.ACTIVE);
@@ -720,7 +726,141 @@ export class VendorListingsService {
     row.reviewedAt = new Date();
     row.reviewedBy = adminId;
     await this.listings.save(row);
+    if (this.isStayCategory(row.category) && row.catalogId) {
+      await this.dataSource.getRepository(Hotel).update(
+        { id: row.catalogId },
+        { isActive: false },
+      );
+    }
     return this.toPost(row);
+  }
+
+  private isStayCategory(category: string) {
+    return category === 'hotels' || category === 'homestay' || category === 'homestays';
+  }
+
+  private async syncHotelCatalog(row: VendorListing): Promise<string> {
+    const fields = row.fields ?? {};
+    const hotelRepo = this.dataSource.getRepository(Hotel);
+    const roomRepo = this.dataSource.getRepository(HotelRoomType);
+    const location = fields.location || row.title;
+    const parts = location.split(',').map((part) => part.trim()).filter(Boolean);
+    const state = fields.state?.trim() || (parts.length > 1 ? parts[parts.length - 1] : 'India');
+    const city = fields.city?.trim() || fields.district?.trim() || (parts.length > 1 ? parts[parts.length - 2] : parts[0] || location);
+    const priceUnit = fields.priceUnit === 'PER_DAY' ? 'PER_DAY' : 'PER_ROOM';
+    const parsedRooms = parseRoomRates(fields.roomRates);
+    const fallbackPrice = Number(String(fields.price || '').replace(/[^\d.]/g, '')) || 0;
+    const roomRows = parsedRooms.length
+      ? parsedRooms
+      : [
+          {
+            name: fields.roomType || 'Standard Room',
+            price: Number.isFinite(fallbackPrice) ? fallbackPrice : 0,
+            occupancy: parseMaxGuestsValue(fields.maxGuests, 2),
+            total: 1,
+          },
+        ];
+
+    const extras = [
+      fields.roomFeatures,
+      fields.facilities,
+      fields.suitableFor,
+      fields.bookingMode,
+      fields.cancellation,
+      fields.meals,
+      fields.houseRules,
+    ]
+      .flatMap((value) => (value ? value.split(',').map((part) => part.trim()).filter(Boolean) : []))
+      .filter((item, index, list) => list.indexOf(item) === index);
+
+    let hotel = row.catalogId ? await hotelRepo.findOne({ where: { id: row.catalogId } }) : null;
+    if (!hotel) {
+      hotel = await hotelRepo.save(
+        hotelRepo.create({
+          partnerId: row.userId,
+          name: fields.hotelName?.trim() || row.title,
+          slug: `${slugify(fields.hotelName?.trim() || row.title)}-${Date.now().toString(36)}`,
+          description: fields.description?.trim() || `${fields.hotelType || 'Hotel'} in ${location}`,
+          city,
+          state,
+          country: 'India',
+          address: location,
+          latitude: row.latitude ?? 0,
+          longitude: row.longitude ?? 0,
+          starRating: 3,
+          coverImageUrl: row.photoUrls?.[0] || '/banners/hotels.jpg',
+          imageUrls: row.photoUrls ?? [],
+          amenities: extras.length ? extras : [fields.hotelType || 'Hotel', fields.roomType || 'Standard'],
+          isActive: true,
+          contactPhone: row.mobileNumber ?? null,
+          hotelType: fields.hotelType || 'Hotel',
+          checkInTime: fields.checkInTime || '12:00',
+          checkOutTime: fields.checkOutTime || '11:00',
+          priceUnit,
+        }),
+      );
+    } else {
+      hotel.name = fields.hotelName?.trim() || row.title;
+      hotel.description = fields.description?.trim() || hotel.description;
+      hotel.city = city;
+      hotel.state = state;
+      hotel.address = location;
+      if (row.latitude != null) hotel.latitude = row.latitude;
+      if (row.longitude != null) hotel.longitude = row.longitude;
+      if (row.photoUrls?.length) {
+        hotel.coverImageUrl = row.photoUrls[0];
+        hotel.imageUrls = row.photoUrls;
+      }
+      if (extras.length) hotel.amenities = extras;
+      hotel.contactPhone = row.mobileNumber ?? hotel.contactPhone;
+      hotel.hotelType = fields.hotelType || hotel.hotelType;
+      hotel.checkInTime = fields.checkInTime || hotel.checkInTime;
+      hotel.checkOutTime = fields.checkOutTime || hotel.checkOutTime;
+      hotel.priceUnit = priceUnit;
+      hotel.isActive = true;
+      await hotelRepo.save(hotel);
+    }
+
+    const existingRooms = await roomRepo.find({ where: { hotelId: hotel.id } });
+    const existingByName = new Map(existingRooms.map((r) => [r.name.trim().toLowerCase(), r]));
+    const keepIds = new Set<string>();
+    const toSave: HotelRoomType[] = [];
+
+    for (const room of roomRows) {
+      const existing = existingByName.get(room.name.trim().toLowerCase());
+      if (existing) {
+        existing.name = room.name;
+        existing.maxGuests = room.occupancy;
+        existing.pricePerNight = room.price.toFixed(2);
+        existing.totalRooms = room.total;
+        existing.description = priceUnit === 'PER_DAY' ? 'Priced per day' : 'Priced per night';
+        if (extras.length) existing.amenities = extras;
+        if (row.photoUrls?.[0]) existing.imageUrl = row.photoUrls[0];
+        keepIds.add(existing.id);
+        toSave.push(existing);
+      } else {
+        toSave.push(
+          roomRepo.create({
+            hotelId: hotel.id,
+            name: room.name,
+            description: priceUnit === 'PER_DAY' ? 'Priced per day' : 'Priced per night',
+            maxGuests: room.occupancy,
+            pricePerNight: room.price.toFixed(2),
+            totalRooms: room.total,
+            amenities: extras.length ? extras : [room.name],
+            imageUrl: row.photoUrls?.[0] ?? null,
+          }),
+        );
+      }
+    }
+    if (toSave.length) {
+      await roomRepo.save(toSave);
+    }
+    const staleIds = existingRooms.filter((r) => !keepIds.has(r.id)).map((r) => r.id);
+    if (staleIds.length) {
+      await roomRepo.delete(staleIds);
+    }
+    return hotel.id;
   }
 
   private async createCatalog(row: VendorListing) {
@@ -1081,7 +1221,7 @@ export class VendorListingsService {
       ? `₹${n.toLocaleString('en-IN')}`
       : `₹${amount}`;
     if (row.category === 'tours') return `${formatted} person`;
-    if (row.category === 'hotels') return `${formatted} ${this.unitWord(fields.priceUnit || 'night')}`;
+    if (this.isStayCategory(row.category)) return `${formatted} ${this.unitWord(fields.priceUnit || 'night')}`;
     if (fields.perKm && !fields.price) return `${formatted} km`;
     const unit = this.unitWord(fields.priceUnit);
     return unit ? `${formatted} ${unit}` : formatted;

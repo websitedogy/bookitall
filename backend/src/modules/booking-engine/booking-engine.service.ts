@@ -38,6 +38,7 @@ import { CabTripSchedule } from '../cabs/entities/cab-trip-schedule.entity';
 import { GoodsTransportSchedule } from '../special-schedules/entities/goods-transport-schedule.entity';
 import { ListingStatus } from '../vendor-listings/entities/vendor-listing.entity';
 import { PlatformServicesService } from '../platform-services/platform-services.service';
+import { isChildrenNotAllowed, parseMaxGuestsValue, parseRoomRates } from '../hotels/room-rates.util';
 
 const VENDOR_RESPOND_MS = 5 * 60 * 1000;
 
@@ -100,12 +101,12 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (!specialScheduleId) {
       await this.assertNoOpenDuplicate(customerId, priced.partnerId);
     }
-    if (resolved.type === BookingType.HOTEL) {
-      await this.assertHotelStayAvailable(priced);
-    }
     const lockKey = REDIS_KEYS.bookingLock(`${resolved.type}:${priced.lockKey}`);
     try {
       return await this.locks.withLock(lockKey, async () => {
+        if (resolved.type === BookingType.HOTEL) {
+          await this.assertHotelStayAvailable(priced);
+        }
         let bookingDetails: Record<string, unknown> = priced.details;
         if (specialScheduleId) {
           priced = await this.priceBooking(resolved);
@@ -403,7 +404,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (![BookingStatus.CONFIRMED, BookingStatus.ASSIGNED].includes(booking.status)) {
       throw new BadRequestException('Accept the service before starting it');
     }
-    const given = String(otp ?? '').replace(/\\D/g, '');
+    const given = String(otp ?? '').replace(/\D/g, '');
     if (!booking.completionOtp || given !== booking.completionOtp) {
       throw new BadRequestException('Customer OTP is incorrect');
     }
@@ -742,8 +743,8 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         scheduledAt: item.scheduledAt ?? item.details?.scheduledAt,
         address: item.address || checkout.address || item.details?.address,
         notes: item.notes ?? item.details?.notes,
-        customerName: checkout.customerName,
-        customerPhone: checkout.customerPhone,
+        customerName: checkout.customerName || item.details?.customerName,
+        customerPhone: checkout.customerPhone || item.details?.customerPhone,
       },
     };
   }
@@ -772,7 +773,9 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
   }
 
   private typeForCategory(category: string) {
-    if (category === 'hotels') return BookingType.HOTEL;
+    if (category === 'hotels' || category === 'homestay' || category === 'homestays') {
+      return BookingType.HOTEL;
+    }
     if (category === 'tours') return BookingType.TOUR;
     if (category === 'cabs') return BookingType.CAB;
     return BookingType.HOME_SERVICE;
@@ -783,15 +786,29 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     return Number((subtotal * rate).toFixed(2));
   }
 
+  private hasCatalogId(dto: CreateBookingDto) {
+    const details = dto.details ?? {};
+    if (dto.type === BookingType.HOTEL) return Boolean(details.hotelId);
+    if (dto.type === BookingType.TOUR) return Boolean(details.tourId);
+    if (dto.type === BookingType.CAB) return Boolean(details.vehicleId || details.fareClass);
+    return Boolean(details.serviceId);
+  }
+
   private async priceBooking(dto: CreateBookingDto) {
     if (dto.details?.specialScheduleId) {
       return this.priceSpecialSchedule(dto);
     }
     if (dto.details?.listingId) {
+      if (!this.hasCatalogId(dto)) {
+        return this.priceListingFields(dto);
+      }
       try {
         return await this.priceCatalog(dto);
-      } catch {
-        return this.priceListingFields(dto);
+      } catch (error) {
+        if (error instanceof NotFoundException) {
+          return this.priceListingFields(dto);
+        }
+        throw error;
       }
     }
     return this.priceCatalog(dto);
@@ -1032,30 +1049,61 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
   private async priceCatalog(dto: CreateBookingDto) {
     const details = { ...dto.details };
     if (dto.type === BookingType.HOTEL) {
-      const checkIn = String(details.checkIn ?? '');
-      const checkOut = String(details.checkOut ?? '');
-      const nights = this.nightsBetween(checkIn, checkOut);
+      const checkIn = this.dayKey(details.checkIn);
+      const checkOut = this.dayKey(details.checkOut);
+      const nights = this.assertValidHotelDates(checkIn, checkOut);
       const hotel = await this.hotels.getById(String(details.hotelId ?? ''));
-      const room = hotel.roomTypes?.find((r) => r.id === String(details.roomTypeId ?? '')) ?? hotel.roomTypes?.[0];
+      const room = this.resolveHotelCatalogRoom(hotel.roomTypes ?? [], details);
       if (!room) {
         throw new BadRequestException('Room type not found');
       }
-      const rooms = Math.max(1, Number(details.quantity ?? 1));
-      const subtotal = nights * Number(room.pricePerNight) * rooms;
+      let childPolicy = '';
+      if (details.listingId) {
+        try {
+          const listing = await this.vendorListings.getBookable(String(details.listingId));
+          childPolicy = String(listing.fields?.childPolicy ?? '');
+        } catch {
+          // Direct hotel catalog booking without vendor listing
+        }
+      }
+      const validated = this.validateHotelGuestSelection({
+        details,
+        maxGuestsPerRoom: room.maxGuests,
+        totalRooms: room.totalRooms,
+        childPolicy,
+      });
+      const subtotal = Number((nights * Number(room.pricePerNight) * validated.rooms).toFixed(2));
       return {
         partnerId: hotel.partnerId,
         assigneeId: null as string | null,
         subtotal,
         tax: this.taxAmount(BookingType.HOTEL, subtotal),
         scheduledAt: this.parseIstDate(checkIn),
-        lockKey: `${hotel.id}:${room.id}:${checkIn}`,
-        details: { ...details, hotelName: hotel.name, roomName: room.name, nights, quantity: rooms },
+        lockKey: `${hotel.id}:${room.id}`,
+        details: {
+          ...details,
+          hotelName: hotel.name,
+          roomTypeId: room.id,
+          roomName: room.name,
+          maxGuestsPerRoom: room.maxGuests,
+          nights,
+          quantity: validated.rooms,
+          guests: validated.guests,
+          children: validated.children,
+          totalGuests: validated.totalPersons,
+        },
       };
     }
     if (dto.type === BookingType.TOUR) {
       const tour = await this.tours.getById(String(details.tourId ?? ''));
-      const travelers = Math.max(1, Number(details.travelers ?? details.quantity ?? 1));
-      const subtotal = travelers * Number(tour.pricePerPerson);
+      const travelers = Number(details.travelers ?? details.quantity ?? 1);
+      if (!Number.isInteger(travelers) || travelers < 1) {
+        throw new BadRequestException('Enter a valid number of travelers.');
+      }
+      if (tour.groupSize > 0 && travelers > tour.groupSize) {
+        throw new BadRequestException(`This tour allows up to ${tour.groupSize} traveler(s).`);
+      }
+      const subtotal = Number((travelers * Number(tour.pricePerPerson)).toFixed(2));
       return {
         partnerId: tour.partnerId,
         assigneeId: null as string | null,
@@ -1117,7 +1165,17 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     }
     const service = await this.homeServices.getById(String(details.serviceId ?? ''));
     const quantity = Math.max(1, Number(details.quantity ?? 1));
-    const subtotal = Number(service.basePrice) * quantity;
+    let unitPrice = Number(service.basePrice);
+    if (details.listingId && details.selectedService) {
+      try {
+        const listing = await this.vendorListings.getBookable(String(details.listingId));
+        const selectedPrice = this.resolveListingServicePrice(listing, details.selectedService);
+        if (selectedPrice != null) unitPrice = selectedPrice;
+      } catch {
+        // Keep catalog base price if listing lookup fails
+      }
+    }
+    const subtotal = Number((unitPrice * quantity).toFixed(2));
     return {
       partnerId: service.partnerId,
       assigneeId: details.technicianId ? String(details.technicianId) : null,
@@ -1200,38 +1258,51 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     const meta = this.listingMeta(listing, details);
 
     if (dto.type === BookingType.HOTEL) {
-      const checkIn = String(details.checkIn ?? '');
-      const checkOut = String(details.checkOut ?? '');
-      const nights = this.nightsBetween(checkIn, checkOut);
-      const rooms = quantity;
+      const checkIn = this.dayKey(details.checkIn);
+      const checkOut = this.dayKey(details.checkOut);
+      const nights = this.assertValidHotelDates(checkIn, checkOut);
       const room = this.hotelRoom(listing, details.roomName);
-      const nightly = room?.price ?? unit;
-      const guests = Math.max(1, Number(details.guests ?? room?.occupancy ?? 1));
-      const included = room?.occupancy ?? guests;
-      const extraRate = Number(String(listing.fields?.extraGuestCharge ?? '').replace(/[^\d.]/g, '')) || 0;
-      const extraGuests = Math.max(0, guests - included);
-      const subtotal = nightly * nights * rooms + extraGuests * extraRate * nights;
+      const nightly = room && room.price > 0 ? room.price : unit;
+      const maxGuestsPerRoom = room?.occupancy ?? parseMaxGuestsValue(listing.fields?.maxGuests, 2);
+      const totalRooms = room?.total ?? 1;
+      const validated = this.validateHotelGuestSelection({
+        details,
+        maxGuestsPerRoom,
+        totalRooms,
+        childPolicy: listing.fields?.childPolicy,
+      });
+      const subtotal = Number((nightly * nights * validated.rooms).toFixed(2));
+      const resolvedRoomName = room?.name ?? (details.roomName ? String(details.roomName) : undefined);
       return {
         partnerId: listing.userId,
         assigneeId: null as string | null,
         subtotal,
         tax: this.taxAmount(BookingType.HOTEL, subtotal),
         scheduledAt: this.parseIstDate(checkIn),
-        lockKey: `${listing.id}:${checkIn}`,
+        lockKey: `${listing.id}:${(resolvedRoomName ?? 'default').toLowerCase()}`,
         details: {
           ...meta,
           hotelName: listing.title,
-          roomName: room?.name ?? details.roomName,
+          roomName: resolvedRoomName,
+          maxGuestsPerRoom,
           nights,
-          quantity: rooms,
-          guests,
-          extraGuests,
+          quantity: validated.rooms,
+          guests: validated.guests,
+          children: validated.children,
+          totalGuests: validated.totalPersons,
         },
       };
     }
     if (dto.type === BookingType.TOUR) {
-      const travelers = Math.max(1, Number(details.travelers ?? quantity));
-      const subtotal = unit * travelers;
+      const travelers = Number(details.travelers ?? quantity);
+      if (!Number.isInteger(travelers) || travelers < 1) {
+        throw new BadRequestException('Enter a valid number of travelers.');
+      }
+      const maxGroup = this.tourGroupLimit(listing.fields);
+      if (maxGroup > 0 && travelers > maxGroup) {
+        throw new BadRequestException(`This tour allows up to ${maxGroup} traveler(s).`);
+      }
+      const subtotal = Number((unit * travelers).toFixed(2));
       return {
         partnerId: listing.userId,
         assigneeId: null as string | null,
@@ -1263,7 +1334,9 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       };
     }
 
-    const subtotal = unit * quantity;
+    const selectedServicePrice = this.resolveListingServicePrice(listing, details.selectedService);
+    const effectiveUnit = selectedServicePrice ?? unit;
+    const subtotal = Number((effectiveUnit * quantity).toFixed(2));
     return {
       partnerId: listing.userId,
       assigneeId: details.technicianId ? String(details.technicianId) : null,
@@ -1630,6 +1703,15 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     return `${BOOKING_NUMBER_PREFIX}-${day}-${rand}`;
   }
 
+  private todayIstKey() {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  }
+
   private dayKey(value: unknown) {
     return String(value ?? '').slice(0, 10);
   }
@@ -1649,9 +1731,73 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (!occupying.has(booking.status)) return false;
     if (booking.status === BookingStatus.IN_PROGRESS) return true;
     const checkOut = this.dayKey(booking.details?.checkOut);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = this.todayIstKey();
     if (checkOut && checkOut <= today) return false;
     return true;
+  }
+
+  private resolveHotelCatalogRoom<T extends { id: string; name: string }>(
+    roomTypes: T[],
+    details: Record<string, unknown>,
+  ): T | undefined {
+    const wantedId = String(details.roomTypeId ?? '').trim();
+    if (wantedId) {
+      const byId = roomTypes.find((r) => r.id === wantedId);
+      if (!byId) {
+        throw new BadRequestException('Selected room type not found');
+      }
+      return byId;
+    }
+    const wantedName = String(details.roomName ?? '').trim().toLowerCase();
+    if (wantedName) {
+      const byName = roomTypes.find((r) => r.name.trim().toLowerCase() === wantedName);
+      if (!byName) {
+        throw new BadRequestException('Selected room type not found');
+      }
+      return byName;
+    }
+    return roomTypes[0];
+  }
+
+  private validateHotelGuestSelection(input: {
+    details: Record<string, unknown>;
+    maxGuestsPerRoom: number;
+    totalRooms: number;
+    childPolicy?: string;
+  }) {
+    const rawRooms = Number(input.details.quantity ?? 1);
+    if (!Number.isInteger(rawRooms) || rawRooms < 1) {
+      throw new BadRequestException('Choose at least 1 room.');
+    }
+    if (rawRooms > input.totalRooms) {
+      throw new BadRequestException(
+        `Only ${input.totalRooms} room(s) available for this room type.`,
+      );
+    }
+    const guests = Number(input.details.guests ?? 1);
+    if (!Number.isInteger(guests) || guests < 1) {
+      throw new BadRequestException('Enter a valid number of guests (at least 1).');
+    }
+    const children = Number(input.details.children ?? 0);
+    if (!Number.isInteger(children) || children < 0) {
+      throw new BadRequestException('Enter a valid number of children.');
+    }
+    if (children > 0 && isChildrenNotAllowed(input.childPolicy)) {
+      throw new BadRequestException('Children are not allowed at this property.');
+    }
+    const maxTotal = input.maxGuestsPerRoom * rawRooms;
+    const totalPersons = guests + children;
+    if (totalPersons > maxTotal) {
+      throw new BadRequestException(
+        `This room allows up to ${input.maxGuestsPerRoom} person(s) per room (max ${maxTotal} for ${rawRooms} room(s)).`,
+      );
+    }
+    return {
+      rooms: rawRooms,
+      guests,
+      children,
+      totalPersons,
+    };
   }
 
   private async hotelRoomCapacity(details: Record<string, unknown>) {
@@ -1659,15 +1805,79 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (hotelId) {
       try {
         const hotel = await this.hotels.getById(hotelId);
-        const room =
-          hotel.roomTypes?.find((item) => item.id === String(details.roomTypeId ?? '')) ?? hotel.roomTypes?.[0];
+        const roomTypes = hotel.roomTypes ?? [];
+        const room = this.resolveHotelCatalogRoom(roomTypes, details);
         const total = Number(room?.totalRooms ?? 1);
-        if (Number.isFinite(total) && total > 0) return total;
+        const isDefaultRoom = !roomTypes.length || room?.id === roomTypes[0]?.id;
+        if (Number.isFinite(total) && total > 0) {
+          return {
+            capacity: total,
+            roomTypeId: room?.id ?? '',
+            roomName: room?.name ?? String(details.roomName ?? ''),
+            isDefaultRoom,
+          };
+        }
       } catch {
         // listing-only stay
       }
     }
-    return 1;
+    const listingId = String(details.listingId ?? '');
+    if (listingId) {
+      try {
+        const listing = await this.vendorListings.getBookable(listingId);
+        const parsed = parseRoomRates(listing.fields?.roomRates);
+        const wanted = String(details.roomName ?? '').trim().toLowerCase();
+        const matched = wanted
+          ? parsed.find((r) => r.name.trim().toLowerCase() === wanted)
+          : parsed[0];
+        if (matched) {
+          return {
+            capacity: matched.total,
+            roomTypeId: '',
+            roomName: matched.name,
+            isDefaultRoom: !parsed.length || matched.name === parsed[0]?.name,
+          };
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return {
+      capacity: 1,
+      roomTypeId: String(details.roomTypeId ?? ''),
+      roomName: String(details.roomName ?? ''),
+      isDefaultRoom: true,
+    };
+  }
+
+  private bookingMatchesHotelRoom(
+    row: Booking,
+    target: { roomTypeId: string; roomName: string; isDefaultRoom: boolean },
+  ) {
+    const rowRoomId = String(row.details?.roomTypeId ?? '').trim();
+    const rowRoomName = String(row.details?.roomName ?? '').trim().toLowerCase();
+    const targetName = target.roomName.trim().toLowerCase();
+    if (target.roomTypeId && rowRoomId) {
+      return rowRoomId === target.roomTypeId;
+    }
+    if (targetName && rowRoomName) {
+      return rowRoomName === targetName;
+    }
+    if (!rowRoomId && !rowRoomName) {
+      return target.isDefaultRoom;
+    }
+    return true;
+  }
+
+  private stayNightsList(checkIn: string, checkOut: string) {
+    const days: string[] = [];
+    const cursor = new Date(`${checkIn}T00:00:00Z`);
+    const end = new Date(`${checkOut}T00:00:00Z`);
+    while (cursor < end && days.length < 366) {
+      days.push(cursor.toISOString().slice(0, 10));
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+    return days;
   }
 
   private async assertHotelStayAvailable(priced: {
@@ -1682,51 +1892,121 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     const listingId = String(priced.details.listingId ?? '');
     const hotelId = String(priced.details.hotelId ?? '');
     const want = Math.max(1, Number(priced.details.quantity ?? 1));
-    const capacity = await this.hotelRoomCapacity(priced.details);
+    const roomInfo = await this.hotelRoomCapacity(priced.details);
     const rows = await this.bookings.find({
       where: { type: BookingType.HOTEL, partnerId: priced.partnerId ?? undefined },
     });
-    let used = 0;
-    for (const row of rows) {
-      if (!this.hotelStayOccupies(row)) continue;
+    const overlapping = rows.filter((row) => {
+      if (!this.hotelStayOccupies(row)) return false;
       const sameListing =
         (listingId && String(row.details?.listingId ?? '') === listingId) ||
         (hotelId && String(row.details?.hotelId ?? '') === hotelId);
-      if (!sameListing) continue;
-      if (!this.hotelDatesOverlap(checkIn, checkOut, this.dayKey(row.details?.checkIn), this.dayKey(row.details?.checkOut))) {
-        continue;
+      if (!sameListing) return false;
+      if (!this.bookingMatchesHotelRoom(row, roomInfo)) return false;
+      return this.hotelDatesOverlap(
+        checkIn,
+        checkOut,
+        this.dayKey(row.details?.checkIn),
+        this.dayKey(row.details?.checkOut),
+      );
+    });
+
+    const nights = this.stayNightsList(checkIn, checkOut);
+    let peakUsed = 0;
+    for (const night of nights) {
+      let nightUsed = 0;
+      for (const row of overlapping) {
+        const rIn = this.dayKey(row.details?.checkIn);
+        const rOut = this.dayKey(row.details?.checkOut);
+        if (rIn <= night && night < rOut) {
+          nightUsed += Math.max(1, Number(row.details?.quantity ?? 1));
+        }
       }
-      used += Math.max(1, Number(row.details?.quantity ?? 1));
+      if (nightUsed > peakUsed) peakUsed = nightUsed;
     }
-    if (used + want > capacity) {
-      throw new ConflictException('Those dates are already booked. Pick other check-in / check-out dates.');
+
+    if (peakUsed + want > roomInfo.capacity) {
+      const remaining = Math.max(0, roomInfo.capacity - peakUsed);
+      if (remaining <= 0) {
+        throw new ConflictException('Those dates are already booked. Pick other check-in / check-out dates.');
+      }
+      throw new ConflictException(
+        `Only ${remaining} room(s) available for the selected dates.`,
+      );
     }
   }
 
   private hotelRoom(listing: { fields?: Record<string, string> }, roomName: unknown) {
     const wanted = String(roomName ?? '').trim().toLowerCase();
-    const rooms = String(listing.fields?.roomRates ?? '')
-      .split(';')
-      .map((part) => part.trim())
-      .filter(Boolean)
-      .map((part) => {
-        const [name, rest = ''] = part.split(':').map((item) => item.trim());
-        const bits = rest.split('/').map((item) => item.trim());
-        return {
-          name,
-          price: Number((bits[0] || '').replace(/[^\d.]/g, '')) || 0,
-          occupancy: Number((bits[1] || '').replace(/[^\d]/g, '')) || 1,
-        };
-      })
-      .filter((room) => room.name && room.price > 0);
+    const rooms = parseRoomRates(listing.fields?.roomRates).filter((room) => room.price > 0);
     if (!rooms.length) return null;
     if (!wanted) return rooms[0];
-    return rooms.find((room) => room.name.toLowerCase() === wanted) ?? rooms[0];
+    const exact = rooms.find((room) => room.name.toLowerCase() === wanted);
+    if (!exact) {
+      throw new BadRequestException('Selected room type not found');
+    }
+    return exact;
+  }
+
+  private tourGroupLimit(fields?: Record<string, string>) {
+    const raw = String(fields?.maxGroupSize || fields?.groupSize || '').trim();
+    if (!raw) return 0;
+    const nums = raw.match(/\d+/g)?.map(Number).filter((n) => Number.isFinite(n) && n > 0) ?? [];
+    return nums.length ? Math.max(...nums) : 0;
+  }
+
+  private resolveListingServicePrice(listing: VendorListing, selectedService: unknown): number | null {
+    const wanted = String(selectedService ?? '').trim().toLowerCase();
+    if (!wanted) return null;
+    const fields = listing.fields ?? {};
+    for (const key of ['servicePricing', 'products', 'foodTypes']) {
+      const raw = fields[key];
+      if (!raw) continue;
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (!item || typeof item !== 'object') continue;
+            const entry = item as Record<string, unknown>;
+            const name = String(entry.name ?? '').trim().toLowerCase();
+            const amount = Number(entry.amount ?? entry.price);
+            if (name === wanted && Number.isFinite(amount) && amount > 0) {
+              return amount;
+            }
+          }
+        }
+      } catch {
+        // ignore non-JSON
+      }
+    }
+    const offered = String(fields.servicesOffered ?? '');
+    if (offered) {
+      for (const entry of offered.split(/[,;\n]+/)) {
+        const match = entry.trim().match(/^(.*?)\s*₹\s*([\d.,]+)$/);
+        if (!match) continue;
+        const name = match[1].trim().toLowerCase();
+        const amount = Number(match[2].replace(/,/g, ''));
+        if (name === wanted && Number.isFinite(amount) && amount > 0) {
+          return amount;
+        }
+      }
+    }
+    return null;
+  }
+
+  private assertValidHotelDates(checkIn: string, checkOut: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(checkIn) || !/^\d{4}-\d{2}-\d{2}$/.test(checkOut)) {
+      throw new BadRequestException('Pick valid check-in and check-out dates');
+    }
+    if (checkIn < this.todayIstKey()) {
+      throw new BadRequestException('Check-in date cannot be in the past');
+    }
+    return this.nightsBetween(checkIn, checkOut);
   }
 
   private nightsBetween(checkIn: string, checkOut: string) {
-    const a = new Date(checkIn);
-    const b = new Date(checkOut);
+    const a = new Date(`${this.dayKey(checkIn)}T00:00:00Z`);
+    const b = new Date(`${this.dayKey(checkOut)}T00:00:00Z`);
     const nights = Math.round((b.getTime() - a.getTime()) / 86400000);
     if (!Number.isFinite(nights) || nights < 1) {
       throw new BadRequestException('Check-out must be after check-in');

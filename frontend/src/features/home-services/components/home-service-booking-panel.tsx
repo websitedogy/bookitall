@@ -4,12 +4,13 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/shared/lib/api";
 import { useAuth } from "@/features/auth/store";
+import { defaultSlot } from "@/features/cart/pricing";
 import type { HomeService } from "@/shared/types/catalog";
 
 export function HomeServiceBookingPanel({ service }: { service: HomeService }) {
   const token = useAuth((s) => s.accessToken);
   const router = useRouter();
-  const [scheduledAt, setScheduledAt] = useState("2026-08-20T11:00");
+  const [scheduledAt, setScheduledAt] = useState(() => defaultSlot(1));
   const [address, setAddress] = useState("12th floor, Raheja Mindspace, Madhapur");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);

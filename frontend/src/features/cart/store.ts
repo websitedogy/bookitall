@@ -33,7 +33,10 @@ export type CartItem = {
   children?: number;
   roomName?: string;
   includedGuests?: number;
+  maxRooms?: number;
+  childPolicy?: string;
   extraGuestCharge?: number;
+  selectedService?: string;
 };
 
 type CartState = {

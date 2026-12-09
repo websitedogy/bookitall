@@ -132,7 +132,10 @@ class _HotelRegistrationPageState extends State<HotelRegistrationPage> with Auto
     if (_propertyType.isEmpty) return 'Select property type.';
     if (_rooms.isEmpty) return 'Select at least one room type.';
     for (final room in _rooms) {
-      if ((_rates[room] ?? '').isEmpty) return 'Enter per-night rate for $room.';
+      final rate = int.tryParse(_rates[room] ?? '') ?? 0;
+      if ((_rates[room] ?? '').isEmpty || rate <= 0) {
+        return 'Enter a valid per-night rate for $room.';
+      }
     }
     if (_location.text.trim().isEmpty) return 'Detect or enter your current location.';
     if (_district.isEmpty) return 'Select district.';

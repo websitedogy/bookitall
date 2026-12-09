@@ -10,6 +10,7 @@ import { REDIS_KEYS } from '../../common/constants/app.constants';
 import { UsersService } from '../users/users.service';
 import { VendorListingsService } from '../vendor-listings/vendor-listings.service';
 import { geocodeIndiaAddress, isUsableCoord } from '../../common/utils/geocode';
+import { parseMaxGuestsValue, parseRoomRates } from './room-rates.util';
 
 function starFromCategory(label?: string) {
   if (!label) return 3;
@@ -18,28 +19,6 @@ function starFromCategory(label?: string) {
   if (/budget/i.test(label)) return 2;
   if (/boutique|heritage/i.test(label)) return 4;
   return 3;
-}
-
-function parseRoomRates(text?: string) {
-  if (!text) return [];
-  return text
-    .split(';')
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => {
-      const [name, rest = ''] = part.split(':').map((item) => item.trim());
-      const bits = rest.split('/').map((item) => item.trim());
-      const price = Number((bits[0] || '').replace(/[^\d.]/g, ''));
-      const occupancy = Number((bits[1] || '').replace(/[^\d]/g, '')) || 2;
-      const total = Number((bits[2] || '').replace(/[^\d]/g, '')) || 1;
-      return {
-        name,
-        price: Number.isFinite(price) ? price : 0,
-        occupancy,
-        total,
-      };
-    })
-    .filter((room) => room.name);
 }
 
 @Injectable()
@@ -198,7 +177,7 @@ export class HotelsService {
           {
             name: dto.roomType,
             price: Number.isFinite(price) ? price : 0,
-            occupancy: 2,
+            occupancy: parseMaxGuestsValue(dto.maxGuests, 2),
             total: 1,
           },
         ];

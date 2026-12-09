@@ -8,7 +8,7 @@ import { ServiceSubmitButton } from "./service-submit-button";
 import { useAuth } from "@/features/auth/store";
 import { ApiError, authFetch } from "@/shared/lib/api";
 import { cn } from "@/shared/lib/cn";
-import { geocodeVendorAddress } from "./detect-exact-location";
+import { districtNameFromLabel, geocodeVendorAddress } from "./detect-exact-location";
 import { VendorLocationPopup } from "./vendor-location-popup";
 import {
   ELECTRICIAN_DISTRICTS,
@@ -173,7 +173,10 @@ export function HomestayRegistrationForm({ embedded = false }: { embedded?: bool
     if (!stayType) return "Please select a homestay type.";
     if (!rooms.length) return "Please select at least one accommodation type.";
     for (const room of rooms) {
-      if (!quotes[room]?.rate.trim()) return `Please enter the nightly price for ${room}.`;
+      const rate = Number(quotes[room]?.rate);
+      if (!quotes[room]?.rate.trim() || !Number.isFinite(rate) || rate <= 0) {
+        return `Please enter a valid nightly price for ${room}.`;
+      }
     }
     if (!locationLabel.trim()) return "Property address is required.";
     if (!workPhotos.length) return "Please upload at least one property photo.";
@@ -192,9 +195,28 @@ export function HomestayRegistrationForm({ embedded = false }: { embedded?: bool
     setError("");
     try {
       const body = new FormData();
-      const info = ELECTRICIAN_DISTRICTS.find((item) => item.name === district);
+      let pinLat = lat;
+      let pinLng = lng;
+      let resolvedAreaLabel = "";
+      if (pinLat == null || pinLng == null) {
+        const pin = await geocodeVendorAddress(locationLabel.trim());
+        if (!pin) throw new Error("Could not pin this homestay on the map. Use Detect or enter a clearer address.");
+        pinLat = pin.lat;
+        pinLng = pin.lng;
+        resolvedAreaLabel = pin.label ?? "";
+      }
+      const resolvedDistrict =
+        district ||
+        districtNameFromLabel(locationLabel.trim()) ||
+        (resolvedAreaLabel ? districtNameFromLabel(resolvedAreaLabel) : undefined) ||
+        "";
+      const info = ELECTRICIAN_DISTRICTS.find((item) => item.name === resolvedDistrict);
       const rates = rooms
-        .map((room) => `${room}: ₹${quotes[room].rate} / ${quotes[room].occupancy} guests / ${quotes[room].available} units`)
+        .map((room) => {
+          const occ = parseInt(quotes[room].occupancy, 10) || 2;
+          const avail = parseInt(quotes[room].available, 10) || 1;
+          return `${room}: ₹${quotes[room].rate} / ${occ} guests / ${avail} rooms`;
+        })
         .join("; ");
       const firstRate = quotes[rooms[0]]?.rate.replace(/\D/g, "") || "0";
       body.append("hotelName", name.trim());
@@ -224,21 +246,13 @@ export function HomestayRegistrationForm({ embedded = false }: { embedded?: bool
       body.append("price", firstRate);
       body.append("priceUnit", "PER_ROOM");
       body.append("location", locationLabel.trim());
-      body.append("district", district);
+      body.append("district", resolvedDistrict);
       body.append("state", info?.state || "");
-      body.append("city", city || district);
-      body.append("area", coverage === "Selected Mandals" ? mandals.join(", ") : district);
+      body.append("city", city || resolvedDistrict);
+      body.append("area", coverage === "Selected Mandals" && mandals.length ? mandals.join(", ") : resolvedDistrict || locationLabel.trim());
       body.append("coverageType", coverage);
-      body.append("coverage", coverage === "Entire District" ? `Entire ${district}` : mandals.join(", "));
+      body.append("coverage", coverage === "Entire District" ? (resolvedDistrict ? `Entire ${resolvedDistrict}` : locationLabel.trim()) : mandals.join(", "));
       body.append("mandals", mandals.join(", "));
-      let pinLat = lat;
-      let pinLng = lng;
-      if (pinLat == null || pinLng == null) {
-        const pin = await geocodeVendorAddress(locationLabel.trim());
-        if (!pin) throw new Error("Could not pin this homestay on the map. Use Detect or enter a clearer address.");
-        pinLat = pin.lat;
-        pinLng = pin.lng;
-      }
       body.append("latitude", String(pinLat));
       body.append("longitude", String(pinLng));
       body.append("listedBy", user.fullName);
@@ -639,7 +653,7 @@ export function HomestayRegistrationForm({ embedded = false }: { embedded?: bool
               const details = room === "Entire Home" ? ["Guests can book the complete property.", "Number of Homes", "Price per Night", "Maximum Guests"] : room === "Private Bedroom" ? ["Guests can book a private bedroom.", "Number of Bedrooms", "Price per Bedroom / Night", "Guests per Bedroom"] : room === "Shared / Extra Bedroom" ? ["Guests share the room or property with others.", "Number of Rooms", "Price per Room / Night", "Maximum Guests"] : ["Guests book an individual bed in a shared dormitory.", "Number of Beds", "Price per Bed / Night", "Maximum Guests"];
               return <div key={room} className={cn("rounded-2xl border p-4", on ? "border-[var(--primary)] bg-[var(--primary-soft)]/40" : "border-slate-200")}>
                 <button type="button" onClick={() => toggleRoom(room)} className="flex w-full items-start gap-3 text-left"><span className={cn("mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border", on ? "border-[var(--primary)] bg-[var(--primary)] text-white" : "border-slate-300")}>{on ? <Check className="h-3.5 w-3.5" /> : null}</span><span><span className="block text-sm font-bold text-slate-900">{room}</span><span className="mt-0.5 block text-xs text-slate-500">{details[0]}</span></span></button>
-                {on ? <div className="mt-4 grid gap-3 sm:grid-cols-3"><StayField label={`${details[1]} *`}><select value={quote.available} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, available: e.target.value } }))} className={stayInputClass}>{ROOMS_AVAILABLE.map((option) => <option key={option}>{option}</option>)}</select></StayField><StayField label={`${details[2]} *`}><div className="relative"><span className="absolute left-3 top-3 text-sm text-slate-500">₹</span><input value={quote.rate} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, rate: e.target.value.replace(/\D/g, "").slice(0, 7) } }))} placeholder="1,500" inputMode="numeric" className={`${stayInputClass} pl-7`} /></div></StayField><StayField label={`${details[3]} *`}><select value={quote.occupancy} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, occupancy: e.target.value } }))} className={stayInputClass}>{ROOM_OCCUPANCY.map((option) => <option key={option}>{option} guests</option>)}</select></StayField></div> : null}
+                {on ? <div className="mt-4 grid gap-3 sm:grid-cols-3"><StayField label={`${details[1]} *`}><select value={quote.available} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, available: e.target.value } }))} className={stayInputClass}>{ROOMS_AVAILABLE.map((option) => <option key={option}>{option}</option>)}</select></StayField><StayField label={`${details[2]} *`}><div className="relative"><span className="absolute left-3 top-3 text-sm text-slate-500">₹</span><input value={quote.rate} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, rate: e.target.value.replace(/\D/g, "").slice(0, 7) } }))} placeholder="1,500" inputMode="numeric" className={`${stayInputClass} pl-7`} /></div></StayField><StayField label={`${details[3]} *`}><select value={String(parseInt(quote.occupancy, 10) || 2)} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, occupancy: e.target.value } }))} className={stayInputClass}>{ROOM_OCCUPANCY.map((option) => <option key={option} value={option}>{option} guests</option>)}</select></StayField></div> : null}
               </div>;
             })}
           </div>
@@ -685,7 +699,7 @@ export function HomestayRegistrationForm({ embedded = false }: { embedded?: bool
       </StaySection>
 
       <StaySection n={2} title="Accommodation & Rates" required hint="Select what guests can book and set the price per night.">
-        <div className="space-y-3">{HOMESTAY_ROOMS.map((room) => { const on = rooms.includes(room); const quote = quotes[room] ?? emptyQuote(); const details = room === "Entire Home" ? ["Guests can book the complete property.", "Number of Homes", "Price per Night", "Maximum Guests"] : room === "Private Bedroom" ? ["Guests can book a private bedroom.", "Number of Bedrooms", "Price per Bedroom / Night", "Guests per Bedroom"] : room === "Shared / Extra Bedroom" ? ["Guests share the room or property with others.", "Number of Rooms", "Price per Room / Night", "Maximum Guests"] : ["Guests book an individual bed in a shared dormitory.", "Number of Beds", "Price per Bed / Night", "Maximum Guests"]; return <div key={room} className={cn("rounded-2xl border p-4", on ? "border-[var(--primary)] bg-[var(--primary-soft)]/40" : "border-slate-200")}><button type="button" onClick={() => toggleRoom(room)} className="flex w-full items-start gap-3 text-left"><span className={cn("mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border", on ? "border-[var(--primary)] bg-[var(--primary)] text-white" : "border-slate-300")}>{on ? <Check className="h-3.5 w-3.5" /> : null}</span><span><span className="block text-sm font-bold text-slate-900">{room}</span><span className="mt-0.5 block text-xs text-slate-500">{details[0]}</span></span></button>{on ? <div className="mt-4 grid gap-3 sm:grid-cols-3"><StayField label={`${details[1]} *`}><select value={quote.available} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, available: e.target.value } }))} className={stayInputClass}>{ROOMS_AVAILABLE.map((option) => <option key={option}>{option}</option>)}</select></StayField><StayField label={`${details[2]} *`}><div className="relative"><span className="absolute left-3 top-3 text-sm text-slate-500">₹</span><input value={quote.rate} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, rate: e.target.value.replace(/\D/g, "").slice(0, 7) } }))} placeholder="1,500" inputMode="numeric" className={`${stayInputClass} pl-7`} /></div></StayField><StayField label={`${details[3]} *`}><select value={quote.occupancy} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, occupancy: e.target.value } }))} className={stayInputClass}>{ROOM_OCCUPANCY.map((option) => <option key={option}>{option} guests</option>)}</select></StayField></div> : null}</div>; })}</div>{fieldError("rooms") ? <p className="mt-2 text-xs text-red-600">{fieldError("rooms")}</p> : null}
+        <div className="space-y-3">{HOMESTAY_ROOMS.map((room) => { const on = rooms.includes(room); const quote = quotes[room] ?? emptyQuote(); const details = room === "Entire Home" ? ["Guests can book the complete property.", "Number of Homes", "Price per Night", "Maximum Guests"] : room === "Private Bedroom" ? ["Guests can book a private bedroom.", "Number of Bedrooms", "Price per Bedroom / Night", "Guests per Bedroom"] : room === "Shared / Extra Bedroom" ? ["Guests share the room or property with others.", "Number of Rooms", "Price per Room / Night", "Maximum Guests"] : ["Guests book an individual bed in a shared dormitory.", "Number of Beds", "Price per Bed / Night", "Maximum Guests"]; return <div key={room} className={cn("rounded-2xl border p-4", on ? "border-[var(--primary)] bg-[var(--primary-soft)]/40" : "border-slate-200")}><button type="button" onClick={() => toggleRoom(room)} className="flex w-full items-start gap-3 text-left"><span className={cn("mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border", on ? "border-[var(--primary)] bg-[var(--primary)] text-white" : "border-slate-300")}>{on ? <Check className="h-3.5 w-3.5" /> : null}</span><span><span className="block text-sm font-bold text-slate-900">{room}</span><span className="mt-0.5 block text-xs text-slate-500">{details[0]}</span></span></button>{on ? <div className="mt-4 grid gap-3 sm:grid-cols-3"><StayField label={`${details[1]} *`}><select value={quote.available} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, available: e.target.value } }))} className={stayInputClass}>{ROOMS_AVAILABLE.map((option) => <option key={option}>{option}</option>)}</select></StayField><StayField label={`${details[2]} *`}><div className="relative"><span className="absolute left-3 top-3 text-sm text-slate-500">₹</span><input value={quote.rate} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, rate: e.target.value.replace(/\D/g, "").slice(0, 7) } }))} placeholder="1,500" inputMode="numeric" className={`${stayInputClass} pl-7`} /></div></StayField><StayField label={`${details[3]} *`}><select value={String(parseInt(quote.occupancy, 10) || 2)} onChange={(e) => setQuotes((current) => ({ ...current, [room]: { ...quote, occupancy: e.target.value } }))} className={stayInputClass}>{ROOM_OCCUPANCY.map((option) => <option key={option} value={option}>{option} guests</option>)}</select></StayField></div> : null}</div>; })}</div>{fieldError("rooms") ? <p className="mt-2 text-xs text-red-600">{fieldError("rooms")}</p> : null}
       </StaySection>
 
       <StaySection n={3} title="Property Amenities" hint="Select all facilities available at your homestay."><StayCheckGrid values={HOMESTAY_AMENITIES} selected={amenities} onToggle={(value) => toggle(amenities, value, setAmenities)} /><StayField label="Other Amenities" className="mt-4"><input value={otherAmenities} onChange={(e) => setOtherAmenities(e.target.value)} placeholder="Enter any other facility..." className={stayInputClass} /></StayField></StaySection>

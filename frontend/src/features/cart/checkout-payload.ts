@@ -19,6 +19,7 @@ export function toCheckoutItems(items: CartItem[], address?: string) {
       guests: item.guests,
       children: item.children,
       roomName: item.roomName,
+      selectedService: item.selectedService,
       customerName: item.guestName,
       customerPhone: item.guestPhone,
       customerLat: item.customerLat,

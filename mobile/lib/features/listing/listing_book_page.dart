@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import '../../data/api.dart';
 import '../../data/booking.dart';
 import '../../theme/app_colors.dart';
 import 'checkout_page.dart';
@@ -24,9 +26,16 @@ class _ListingBookPageState extends State<ListingBookPage> {
   final _address = TextEditingController();
   final _drop = TextEditingController();
   final _notes = TextEditingController();
+  final _guestName = TextEditingController();
+  final _guestPhone = TextEditingController();
   late String _checkIn;
   late String _checkOut;
   late String _scheduledAt;
+  String? _roomName;
+  int _roomsCount = 1;
+  int _guests = 2;
+  int _children = 0;
+  int _travelers = 1;
   bool _schedule = false;
   String _error = '';
   double? _lat;
@@ -34,15 +43,68 @@ class _ListingBookPageState extends State<ListingBookPage> {
 
   bool get _isStay => widget.draft.isHotel || widget.draft.isTour;
 
+  HotelRoomOption? get _selectedRoom {
+    if (widget.draft.rooms.isEmpty) return null;
+    if (_roomName == null) return widget.draft.rooms.first;
+    for (final room in widget.draft.rooms) {
+      if (room.name == _roomName) return room;
+    }
+    return widget.draft.rooms.first;
+  }
+
+  int get _availableRooms {
+    final count = _selectedRoom?.available ?? 1;
+    return count > 0 ? count : 1;
+  }
+
+  int get _maxPerRoom {
+    final max = _selectedRoom?.occupancy ?? widget.draft.maxGuests ?? 2;
+    return max > 0 ? max : 2;
+  }
+
+  int get _maxTotalPersons => (_maxPerRoom * _roomsCount).clamp(1, 100);
+
+  bool get _childrenAllowed => !widget.draft.childPolicy.toLowerCase().contains('not allowed');
+
+  int get _maxTravelers {
+    final max = widget.draft.maxGroupSize;
+    return (max != null && max > 0) ? max : 20;
+  }
+
+  double get _activeUnitPrice => _selectedRoom?.rate ?? widget.draft.unitPrice;
+
+  void _clampOccupancy() {
+    if (_roomsCount < 1) _roomsCount = 1;
+    if (_roomsCount > _availableRooms) _roomsCount = _availableRooms;
+    final maxTotal = _maxTotalPersons;
+    if (_guests < 1) _guests = 1;
+    if (_guests > maxTotal) _guests = maxTotal;
+    if (!_childrenAllowed) {
+      _children = 0;
+    } else {
+      final maxChildren = (maxTotal - _guests).clamp(0, maxTotal);
+      if (_children < 0) _children = 0;
+      if (_children > maxChildren) _children = maxChildren;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _address.text = widget.draft.address ?? '';
     _drop.text = widget.draft.dropAddress ?? '';
     _notes.text = widget.draft.notes ?? '';
+    _guestName.text = widget.draft.guestName ?? SessionStore.fullName ?? '';
+    _guestPhone.text = widget.draft.guestPhone ?? SessionStore.phone ?? '';
     _checkIn = widget.draft.checkIn ?? localDate(1);
     _checkOut = widget.draft.checkOut ?? localDate(2);
     _scheduledAt = widget.draft.scheduledAt ?? '${localDate(1)}T10:00';
+    _roomName = widget.draft.roomName ?? (widget.draft.rooms.isNotEmpty ? widget.draft.rooms.first.name : null);
+    _roomsCount = widget.draft.quantity > 0 ? widget.draft.quantity : 1;
+    _guests = widget.draft.guests ?? 2;
+    _children = widget.draft.children ?? 0;
+    _travelers = (widget.draft.travelers ?? 1).clamp(1, _maxTravelers);
+    _clampOccupancy();
     _schedule = widget.startScheduled;
   }
 
@@ -53,6 +115,8 @@ class _ListingBookPageState extends State<ListingBookPage> {
     _address.dispose();
     _drop.dispose();
     _notes.dispose();
+    _guestName.dispose();
+    _guestPhone.dispose();
     super.dispose();
   }
 
@@ -75,27 +139,69 @@ class _ListingBookPageState extends State<ListingBookPage> {
       image: widget.draft.image,
       categoryId: widget.draft.categoryId,
       category: widget.draft.category,
-      unitPrice: widget.draft.unitPrice,
+      unitPrice: widget.draft.isHotel ? _activeUnitPrice : widget.draft.unitPrice,
       priceUnit: widget.draft.priceUnit,
       scheduledAt: widget.draft.isHotel ? null : when,
       address: widget.draft.isTour ? null : address,
       notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
       checkIn: widget.draft.isHotel ? _checkIn : null,
       checkOut: widget.draft.isHotel ? _checkOut : null,
-      travelers: widget.draft.isTour ? 1 : null,
+      travelers: widget.draft.isTour ? _travelers : null,
       pickupAddress: widget.draft.isCab ? address : null,
       dropAddress: widget.draft.isCab && _drop.text.trim().isNotEmpty ? _drop.text.trim() : null,
       customerLat: _lat,
       customerLng: _lng,
+      quantity: widget.draft.isHotel ? _roomsCount : (widget.draft.isTour ? _travelers : widget.draft.quantity),
+      guests: widget.draft.isHotel ? _guests : null,
+      children: widget.draft.isHotel ? (_childrenAllowed ? _children : 0) : null,
+      roomName: widget.draft.isHotel ? _selectedRoom?.name : null,
+      guestName: widget.draft.isHotel && _guestName.text.trim().isNotEmpty ? _guestName.text.trim() : widget.draft.guestName,
+      guestPhone: widget.draft.isHotel && _guestPhone.text.trim().isNotEmpty ? _guestPhone.text.trim() : widget.draft.guestPhone,
+      selectedService: widget.draft.selectedService,
+      childPolicy: widget.draft.childPolicy,
+      maxGuests: widget.draft.maxGuests,
+      maxGroupSize: widget.draft.maxGroupSize,
+      rooms: widget.draft.rooms,
     );
   }
 
   bool _validate() {
-    if (_isStay) {
+    if (widget.draft.isHotel) {
+      if (_checkIn.compareTo(_today()) < 0) {
+        setState(() => _error = 'Check-in cannot be in the past');
+        return false;
+      }
       final inn = DateTime.tryParse(_checkIn);
       final out = DateTime.tryParse(_checkOut);
-      if (widget.draft.isHotel && inn != null && out != null && !out.isAfter(inn)) {
+      if (inn == null || out == null || !out.isAfter(inn)) {
         setState(() => _error = 'Check-out must be after check-in');
+        return false;
+      }
+      if (_guestName.text.trim().isEmpty) {
+        setState(() => _error = 'Enter your name for the stay');
+        return false;
+      }
+      if (!RegExp(r'^\d{10}$').hasMatch(_guestPhone.text.trim())) {
+        setState(() => _error = 'Enter a valid 10-digit mobile number');
+        return false;
+      }
+      if (_roomsCount < 1 || _roomsCount > _availableRooms) {
+        setState(() => _error = 'Only $_availableRooms room(s) available for this room type');
+        return false;
+      }
+      if (!_childrenAllowed && _children > 0) {
+        setState(() => _error = 'Children are not allowed at this property');
+        return false;
+      }
+      if (_guests < 1 || (_guests + _children) > _maxTotalPersons) {
+        setState(() => _error = 'Vendor allows up to $_maxPerRoom person(s) per room ($_maxTotalPersons total)');
+        return false;
+      }
+      return true;
+    }
+    if (_isStay) {
+      if (_travelers < 1 || _travelers > _maxTravelers) {
+        setState(() => _error = 'Travelers must be between 1 and $_maxTravelers');
         return false;
       }
       return true;
@@ -373,13 +479,14 @@ class _ListingBookPageState extends State<ListingBookPage> {
   }
 
   void _bookNow() {
+    if (widget.draft.isHotel) {
+      _goCheckout(_checkIn);
+      return;
+    }
     setState(() {
       _error = '';
       _schedule = false;
-      if (widget.draft.isHotel) {
-        _checkIn = _today();
-        _checkOut = localDate(1);
-      } else if (widget.draft.isTour) {
+      if (widget.draft.isTour) {
         _scheduledAt = '${_today()}T10:00';
       } else {
         final soon = DateTime.now().add(const Duration(minutes: 30));
@@ -390,20 +497,16 @@ class _ListingBookPageState extends State<ListingBookPage> {
   }
 
   void _scheduleTap() {
+    if (widget.draft.isHotel) {
+      _goCheckout(_checkIn);
+      return;
+    }
     if (!_schedule) {
       setState(() {
         _schedule = true;
         _error = '';
       });
       return;
-    }
-    if (widget.draft.isHotel) {
-      final inn = DateTime.tryParse(_checkIn);
-      final out = DateTime.tryParse(_checkOut);
-      if (inn == null || out == null || !out.isAfter(inn)) {
-        setState(() => _error = 'Check-out must be after check-in');
-        return;
-      }
     }
     _openLocationSheet();
   }
@@ -421,6 +524,12 @@ class _ListingBookPageState extends State<ListingBookPage> {
     setState(() {
       if (checkIn) {
         _checkIn = value;
+        final inn = DateTime.tryParse(value);
+        final out = DateTime.tryParse(_checkOut);
+        if (inn != null && (out == null || !out.isAfter(inn))) {
+          final next = inn.add(const Duration(days: 1));
+          _checkOut = '${next.year}-${pad2(next.month)}-${pad2(next.day)}';
+        }
       } else {
         _checkOut = value;
       }
@@ -480,7 +589,7 @@ class _ListingBookPageState extends State<ListingBookPage> {
           const SizedBox(height: 12),
           Text.rich(
             TextSpan(
-              text: inr(widget.draft.unitPrice),
+              text: inr(_activeUnitPrice),
               style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
               children: [
                 if (unit.isNotEmpty)
@@ -492,28 +601,137 @@ class _ListingBookPageState extends State<ListingBookPage> {
             ),
           ),
           const SizedBox(height: 20),
-          if (_isStay) ...[
+          if (widget.draft.isHotel) ...[
+            if (widget.draft.rooms.isNotEmpty) ...[
+              DropdownButtonFormField<String>(
+                initialValue: _selectedRoom?.name,
+                decoration: const InputDecoration(labelText: 'Room type'),
+                isExpanded: true,
+                items: widget.draft.rooms
+                    .map((room) => DropdownMenuItem(
+                          value: room.name,
+                          child: Text('${room.name} · ${inr(room.rate)} (max ${room.occupancy} persons)', overflow: TextOverflow.ellipsis),
+                        ))
+                    .toList(),
+                onChanged: (value) {
+                  if (value == null) return;
+                  setState(() {
+                    _roomName = value;
+                    _error = '';
+                    _clampOccupancy();
+                  });
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
+            Row(
+              children: [
+                Expanded(child: _tapField('Check-in', _checkIn, () => _pickDate(checkIn: true))),
+                const SizedBox(width: 12),
+                Expanded(child: _tapField('Check-out', _checkOut, () => _pickDate(checkIn: false))),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(controller: _guestName, decoration: const InputDecoration(labelText: 'Your name')),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _guestPhone,
+              keyboardType: TextInputType.phone,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+              decoration: const InputDecoration(labelText: 'Mobile number', hintText: '10-digit mobile'),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<int>(
+                    initialValue: _roomsCount,
+                    decoration: InputDecoration(labelText: 'Rooms ($_availableRooms avail.)'),
+                    items: List.generate(_availableRooms, (i) => i + 1)
+                        .map((n) => DropdownMenuItem(value: n, child: Text('$n room${n == 1 ? '' : 's'}')))
+                        .toList(),
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setState(() {
+                        _roomsCount = value;
+                        _error = '';
+                        _clampOccupancy();
+                      });
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: DropdownButtonFormField<int>(
+                    initialValue: _guests.clamp(1, _maxTotalPersons),
+                    decoration: InputDecoration(labelText: 'Members (max $_maxTotalPersons)'),
+                    items: List.generate(_maxTotalPersons, (i) => i + 1)
+                        .map((n) => DropdownMenuItem(value: n, child: Text('$n member${n == 1 ? '' : 's'}')))
+                        .toList(),
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setState(() {
+                        _guests = value;
+                        _error = '';
+                        _clampOccupancy();
+                      });
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Vendor allows up to $_maxPerRoom person(s) per room ($_maxTotalPersons total for $_roomsCount room(s)).',
+              style: const TextStyle(color: Color(0xFF5B6E68), fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            if (_childrenAllowed)
+              DropdownButtonFormField<int>(
+                initialValue: _children.clamp(0, (_maxTotalPersons - _guests).clamp(0, _maxTotalPersons)),
+                decoration: const InputDecoration(labelText: 'Children'),
+                items: List.generate((_maxTotalPersons - _guests).clamp(0, _maxTotalPersons) + 1, (i) => i)
+                    .map((n) => DropdownMenuItem(value: n, child: Text(n == 0 ? 'No children' : '$n child${n == 1 ? '' : 'ren'}')))
+                    .toList(),
+                onChanged: (value) {
+                  if (value == null) return;
+                  setState(() {
+                    _children = value;
+                    _error = '';
+                  });
+                },
+              )
+            else
+              const Text('Children are not allowed at this property.', style: TextStyle(color: Color(0xFF7A6A52), fontSize: 12)),
+            const SizedBox(height: 12),
+            TextField(controller: _notes, decoration: _dec('Any special request')),
+            const SizedBox(height: 8),
+            const Text('Estimated before tax. Tax is added at checkout.', style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
+          ] else if (widget.draft.isTour) ...[
+            DropdownButtonFormField<int>(
+              initialValue: _travelers.clamp(1, _maxTravelers),
+              decoration: InputDecoration(labelText: widget.draft.maxGroupSize != null ? 'Travelers (max $_maxTravelers)' : 'Travelers'),
+              items: List.generate(_maxTravelers, (i) => i + 1)
+                  .map((n) => DropdownMenuItem(value: n, child: Text('$n traveler${n == 1 ? '' : 's'}')))
+                  .toList(),
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() => _travelers = value);
+              },
+            ),
+            const SizedBox(height: 12),
             if (_schedule) ...[
-              if (widget.draft.isHotel)
-                Row(
-                  children: [
-                    Expanded(child: _tapField('Check-in', _checkIn, () => _pickDate(checkIn: true))),
-                    const SizedBox(width: 12),
-                    Expanded(child: _tapField('Check-out', _checkOut, () => _pickDate(checkIn: false))),
-                  ],
-                )
-              else
-                _tapField('Travel date', _scheduledAt.substring(0, 10), () async {
-                  final parsed = DateTime.tryParse(_scheduledAt) ?? DateTime.now().add(const Duration(days: 1));
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: parsed,
-                    firstDate: DateTime.now(),
-                    lastDate: DateTime.now().add(const Duration(days: 365)),
-                  );
-                  if (picked == null) return;
-                  setState(() => _scheduledAt = '${picked.year}-${pad2(picked.month)}-${pad2(picked.day)}T10:00');
-                }),
+              _tapField('Travel date', _scheduledAt.substring(0, 10), () async {
+                final parsed = DateTime.tryParse(_scheduledAt) ?? DateTime.now().add(const Duration(days: 1));
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: parsed,
+                  firstDate: DateTime.now(),
+                  lastDate: DateTime.now().add(const Duration(days: 365)),
+                );
+                if (picked == null) return;
+                setState(() => _scheduledAt = '${picked.year}-${pad2(picked.month)}-${pad2(picked.day)}T10:00');
+              }),
               const SizedBox(height: 12),
             ],
             TextField(controller: _notes, decoration: _dec('Any special request')),
@@ -551,33 +769,44 @@ class _ListingBookPageState extends State<ListingBookPage> {
             style: TextStyle(color: Color(0xFF7A6A52), fontSize: 12),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton(
-                  onPressed: _bookNow,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    minimumSize: const Size.fromHeight(48),
-                    shape: const StadiumBorder(),
-                  ),
-                  child: const Text('Book now'),
-                ),
+          if (widget.draft.isHotel)
+            FilledButton(
+              onPressed: () => _goCheckout(_checkIn),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                minimumSize: const Size.fromHeight(48),
+                shape: const StadiumBorder(),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _scheduleTap,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    shape: const StadiumBorder(),
-                    foregroundColor: AppColors.text,
+              child: const Text('Continue to checkout'),
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _bookNow,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      minimumSize: const Size.fromHeight(48),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const Text('Book now'),
                   ),
-                  child: const Text('Schedule'),
                 ),
-              ),
-            ],
-          ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _scheduleTap,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      shape: const StadiumBorder(),
+                      foregroundColor: AppColors.text,
+                    ),
+                    child: const Text('Schedule'),
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
     );

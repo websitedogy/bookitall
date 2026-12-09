@@ -154,7 +154,10 @@ export function HotelRegistrationForm({ embedded = false }: { embedded?: boolean
     if (!propertyType) return "Select property type.";
     if (!rooms.length) return "Select at least one room type.";
     for (const room of rooms) {
-      if (!quotes[room]?.rate.trim()) return `Enter per-night rate for ${room}.`;
+      const rate = Number(quotes[room]?.rate);
+      if (!quotes[room]?.rate.trim() || !Number.isFinite(rate) || rate <= 0) {
+        return `Enter a valid per-night rate for ${room}.`;
+      }
     }
     if (!locationLabel.trim()) return "Detect or enter your current location.";
     return "";
@@ -173,7 +176,11 @@ export function HotelRegistrationForm({ embedded = false }: { embedded?: boolean
       const areaDistrict = district || districtNameFromLabel(locationLabel.trim()) || "";
       const info = ELECTRICIAN_DISTRICTS.find((item) => item.name === areaDistrict);
       const rates = rooms
-        .map((room) => `${room}: ₹${quotes[room].rate} / ${quotes[room].occupancy} guests / ${quotes[room].available} rooms`)
+        .map((room) => {
+          const occ = parseInt(quotes[room].occupancy, 10) || 2;
+          const avail = parseInt(quotes[room].available, 10) || 1;
+          return `${room}: ₹${quotes[room].rate} / ${occ} guests / ${avail} rooms`;
+        })
         .join("; ");
       const firstRate = quotes[rooms[0]]?.rate.replace(/\D/g, "") || "0";
       body.append("hotelName", name.trim());
