@@ -11,7 +11,7 @@ export function HomeServiceBookingPanel({ service }: { service: HomeService }) {
   const token = useAuth((s) => s.accessToken);
   const router = useRouter();
   const [scheduledAt, setScheduledAt] = useState(() => defaultSlot(1));
-  const [address, setAddress] = useState("12th floor, Raheja Mindspace, Madhapur");
+  const [address, setAddress] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -19,6 +19,15 @@ export function HomeServiceBookingPanel({ service }: { service: HomeService }) {
     event.preventDefault();
     if (!token) {
       router.push("/login");
+      return;
+    }
+    const when = new Date(scheduledAt);
+    if (!scheduledAt || Number.isNaN(when.getTime()) || when.getTime() < Date.now()) {
+      setError("Pick a future date and time");
+      return;
+    }
+    if (!address.trim()) {
+      setError("Enter your full service address");
       return;
     }
     setLoading(true);
@@ -29,7 +38,7 @@ export function HomeServiceBookingPanel({ service }: { service: HomeService }) {
         token,
         body: JSON.stringify({
           type: "HOME_SERVICE",
-          details: { serviceId: service.id, scheduledAt, address },
+          details: { serviceId: service.id, scheduledAt, address: address.trim() },
         }),
       });
       await api(`/bookings/${created.data?.id}/pay`, {
@@ -63,13 +72,14 @@ export function HomeServiceBookingPanel({ service }: { service: HomeService }) {
           <textarea
             value={address}
             onChange={(e) => setAddress(e.target.value)}
+            placeholder="House / flat no, building, street, area, city"
             className="mt-1 w-full rounded-2xl border border-[var(--line)] px-3 py-3"
             rows={3}
           />
         </label>
         {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
         <button disabled={loading} className="w-full rounded-full bg-[var(--teal-dark)] py-3 text-[var(--paper)]">
-          {loading ? "Booking…" : "Pay and confirm"}
+          {loading ? "Booking…" : "Confirm cash on delivery"}
         </button>
       </form>
     </aside>

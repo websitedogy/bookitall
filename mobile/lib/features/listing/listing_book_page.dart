@@ -32,6 +32,7 @@ class _ListingBookPageState extends State<ListingBookPage> {
   late String _checkOut;
   late String _scheduledAt;
   String? _roomName;
+  String? _selectedService;
   int _roomsCount = 1;
   int _guests = 2;
   int _children = 0;
@@ -71,7 +72,15 @@ class _ListingBookPageState extends State<ListingBookPage> {
     return (max != null && max > 0) ? max : 20;
   }
 
-  double get _activeUnitPrice => _selectedRoom?.rate ?? widget.draft.unitPrice;
+  double get _activeUnitPrice {
+    if (widget.draft.isHotel) return _selectedRoom?.rate ?? widget.draft.unitPrice;
+    if (_selectedService != null && widget.draft.serviceOptions.isNotEmpty) {
+      for (final opt in widget.draft.serviceOptions) {
+        if (opt.name == _selectedService && opt.amount > 0) return opt.amount;
+      }
+    }
+    return widget.draft.unitPrice;
+  }
 
   void _clampOccupancy() {
     if (_roomsCount < 1) _roomsCount = 1;
@@ -100,6 +109,8 @@ class _ListingBookPageState extends State<ListingBookPage> {
     _checkOut = widget.draft.checkOut ?? localDate(2);
     _scheduledAt = widget.draft.scheduledAt ?? '${localDate(1)}T10:00';
     _roomName = widget.draft.roomName ?? (widget.draft.rooms.isNotEmpty ? widget.draft.rooms.first.name : null);
+    _selectedService = widget.draft.selectedService ??
+        (widget.draft.serviceOptions.isNotEmpty ? widget.draft.serviceOptions.first.name : null);
     _roomsCount = widget.draft.quantity > 0 ? widget.draft.quantity : 1;
     _guests = widget.draft.guests ?? 2;
     _children = widget.draft.children ?? 0;
@@ -139,7 +150,7 @@ class _ListingBookPageState extends State<ListingBookPage> {
       image: widget.draft.image,
       categoryId: widget.draft.categoryId,
       category: widget.draft.category,
-      unitPrice: widget.draft.isHotel ? _activeUnitPrice : widget.draft.unitPrice,
+      unitPrice: _activeUnitPrice,
       priceUnit: widget.draft.priceUnit,
       scheduledAt: widget.draft.isHotel ? null : when,
       address: widget.draft.isTour ? null : address,
@@ -157,11 +168,12 @@ class _ListingBookPageState extends State<ListingBookPage> {
       roomName: widget.draft.isHotel ? _selectedRoom?.name : null,
       guestName: widget.draft.isHotel && _guestName.text.trim().isNotEmpty ? _guestName.text.trim() : widget.draft.guestName,
       guestPhone: widget.draft.isHotel && _guestPhone.text.trim().isNotEmpty ? _guestPhone.text.trim() : widget.draft.guestPhone,
-      selectedService: widget.draft.selectedService,
+      selectedService: _selectedService,
       childPolicy: widget.draft.childPolicy,
       maxGuests: widget.draft.maxGuests,
       maxGroupSize: widget.draft.maxGroupSize,
       rooms: widget.draft.rooms,
+      serviceOptions: widget.draft.serviceOptions,
     );
   }
 
@@ -738,6 +750,27 @@ class _ListingBookPageState extends State<ListingBookPage> {
             const SizedBox(height: 8),
             const Text('Estimated before tax. Tax is added at checkout.', style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
           ] else ...[
+            if (!widget.draft.isCab && widget.draft.serviceOptions.isNotEmpty) ...[
+              DropdownButtonFormField<String>(
+                initialValue: _selectedService,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Select service offered by this vendor'),
+                items: widget.draft.serviceOptions
+                    .map((opt) => DropdownMenuItem(
+                          value: opt.name,
+                          child: Text(
+                            opt.amount > 0 ? '${opt.name} · ${inr(opt.amount)}' : opt.name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ))
+                    .toList(),
+                onChanged: (value) {
+                  if (value == null) return;
+                  setState(() => _selectedService = value);
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(color: const Color(0xFFFFFDF8), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE6DCC8))),

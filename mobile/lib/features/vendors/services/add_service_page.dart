@@ -163,7 +163,7 @@ class _CategoryCard extends StatelessWidget {
               CategoryArt(id: service.id, size: 84),
               const SizedBox(height: 10),
               Text(
-                service.name,
+                service.id == 'hotels' ? 'Hotels & Homestays' : service.name,
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -197,7 +197,7 @@ class _FitCategoryCell extends StatelessWidget {
                 CategoryArt(id: service.id, size: imageSize),
                 const SizedBox(height: 4),
                 Text(
-                  service.name,
+                  service.id == 'hotels' ? 'Hotels & Homestays' : service.name,
                   textAlign: TextAlign.center,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

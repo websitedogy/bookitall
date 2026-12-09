@@ -73,6 +73,7 @@ class CustomerAd {
     this.vehicleType = '',
     this.serviceType = '',
     this.loadCapacity = '',
+    this.stayKind = '',
   });
 
   final String id;
@@ -90,6 +91,7 @@ class CustomerAd {
   final String vehicleType;
   final String serviceType;
   final String loadCapacity;
+  final String stayKind;
 }
 
 String listingImage(String src, String serviceId) {

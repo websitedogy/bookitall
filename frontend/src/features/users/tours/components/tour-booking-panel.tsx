@@ -10,7 +10,8 @@ import type { Tour } from "@/shared/types/catalog";
 export function TourBookingPanel({ tour }: { tour: Tour }) {
   const token = useAuth((s) => s.accessToken);
   const router = useRouter();
-  const [travelers, setTravelers] = useState(2);
+  const maxGroup = tour.groupSize && tour.groupSize > 0 ? tour.groupSize : undefined;
+  const [travelers, setTravelers] = useState(() => (maxGroup && maxGroup < 2 ? 1 : 2));
   const [travelDate, setTravelDate] = useState(() => defaultDate(1));
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -23,6 +24,10 @@ export function TourBookingPanel({ tour }: { tour: Tour }) {
     }
     if (!Number.isInteger(travelers) || travelers < 1) {
       setError("Travelers must be at least 1");
+      return;
+    }
+    if (maxGroup && travelers > maxGroup) {
+      setError(`This tour allows up to ${maxGroup} traveler(s).`);
       return;
     }
     if (!travelDate || travelDate < defaultDate(0)) {
@@ -58,10 +63,11 @@ export function TourBookingPanel({ tour }: { tour: Tour }) {
       <h2 className="serif text-3xl">Join this trip</h2>
       <form className="mt-6 space-y-4" onSubmit={onSubmit}>
         <label className="block text-sm">
-          Travelers
+          {maxGroup ? `Travelers (max ${maxGroup})` : "Travelers"}
           <input
             type="number"
             min={1}
+            max={maxGroup}
             value={travelers}
             onChange={(e) => setTravelers(Number(e.target.value))}
             className="mt-1 w-full rounded-2xl border border-[var(--line)] px-3 py-3"
@@ -71,6 +77,7 @@ export function TourBookingPanel({ tour }: { tour: Tour }) {
           Date
           <input
             type="date"
+            min={defaultDate(0)}
             value={travelDate}
             onChange={(e) => setTravelDate(e.target.value)}
             className="mt-1 w-full rounded-2xl border border-[var(--line)] px-3 py-3"
@@ -78,7 +85,7 @@ export function TourBookingPanel({ tour }: { tour: Tour }) {
         </label>
         {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
         <button disabled={loading} className="w-full rounded-full bg-[var(--teal-dark)] py-3 text-[var(--paper)]">
-          {loading ? "Booking…" : "Pay and confirm"}
+          {loading ? "Booking…" : "Confirm cash on delivery"}
         </button>
       </form>
     </aside>

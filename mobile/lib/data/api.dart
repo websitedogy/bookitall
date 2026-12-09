@@ -811,6 +811,7 @@ class ListingDetailData {
     this.childPolicy = '',
     this.maxGuests,
     this.maxGroupSize,
+    this.serviceOptions = const [],
   });
 
   final CustomerAd ad;
@@ -827,6 +828,48 @@ class ListingDetailData {
   final String childPolicy;
   final int? maxGuests;
   final int? maxGroupSize;
+  final List<MobileServiceOption> serviceOptions;
+}
+
+List<MobileServiceOption> parseMobileServiceOptions(String Function(String) detailValue) {
+  final seen = <String>{};
+  final out = <MobileServiceOption>[];
+  for (final key in ['servicePricing', 'products', 'foodTypes']) {
+    final raw = detailValue(key).trim();
+    if (raw.isEmpty) continue;
+    try {
+      final parsed = jsonDecode(raw);
+      if (parsed is List) {
+        for (final item in parsed) {
+          if (item is Map) {
+            final name = '${item['name'] ?? ''}'.trim();
+            final amount = _asDouble(item['amount'] ?? item['price']);
+            if (name.isNotEmpty && seen.add(name.toLowerCase())) {
+              out.add(MobileServiceOption(name: name, amount: amount));
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  final offered = detailValue('servicesOffered').trim();
+  if (offered.isNotEmpty) {
+    for (final entry in offered.split(RegExp(r'[,;\n]+'))) {
+      final trimmed = entry.trim();
+      if (trimmed.isEmpty) continue;
+      final m = RegExp(r'^(.*?)\s*₹\s*([\d.,]+)$').firstMatch(trimmed);
+      if (m != null) {
+        final name = (m.group(1) ?? '').trim();
+        final amount = double.tryParse((m.group(2) ?? '').replaceAll(',', '')) ?? 0;
+        if (name.isNotEmpty && seen.add(name.toLowerCase())) {
+          out.add(MobileServiceOption(name: name, amount: amount));
+        }
+      } else if (out.isEmpty && seen.add(trimmed.toLowerCase())) {
+        out.add(MobileServiceOption(name: trimmed, amount: 0));
+      }
+    }
+  }
+  return out;
 }
 
 List<HotelRoomOption> parseMobileRoomRates(String raw) {
@@ -925,6 +968,7 @@ Future<ListingDetailData> fetchListingDetail(String id) async {
     childPolicy: detailValue('childPolicy'),
     maxGuests: maxGuestsMatch == null ? null : int.tryParse(maxGuestsMatch.group(0) ?? ''),
     maxGroupSize: maxGroup,
+    serviceOptions: parseMobileServiceOptions(detailValue),
   );
 }
 
@@ -979,6 +1023,7 @@ List<CustomerAd> _parseAds(http.Response response, String base) {
           vehicleType: '${item['vehicleType'] ?? ''}',
           serviceType: '${item['serviceType'] ?? ''}',
           loadCapacity: '${item['loadCapacity'] ?? ''}',
+          stayKind: '${item['stayKind'] ?? ''}',
           image: () {
             final image = '${item['image'] ?? ''}';
             if (image.startsWith('http://') || image.startsWith('https://')) return image;

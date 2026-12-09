@@ -33,6 +33,7 @@ export type Tour = {
   durationDays: number;
   durationHours?: number | null;
   pricePerPerson: string;
+  groupSize?: number;
   averageRating: string;
   reviewCount: number;
   coverImageUrl: string;

@@ -760,8 +760,8 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
           buildingName={buildingName}
           address={isCab ? pickupAddress || address : address}
           error={formError}
-          title="Where should the vendor come?"
-          subtitle="Use GPS, or add house / flat details."
+          title={listing.categoryId === "jobs" ? "Your location" : "Where should the vendor come?"}
+          subtitle={listing.categoryId === "jobs" ? "Use GPS, or share your area and city." : "Use GPS, or add house / flat details."}
           onClose={() => {
             setGpsState("idle");
             setPhase("idle");

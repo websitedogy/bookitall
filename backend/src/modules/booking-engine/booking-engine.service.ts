@@ -1103,13 +1103,14 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       if (tour.groupSize > 0 && travelers > tour.groupSize) {
         throw new BadRequestException(`This tour allows up to ${tour.groupSize} traveler(s).`);
       }
+      const scheduledAt = this.assertValidTourDate(details.travelDate);
       const subtotal = Number((travelers * Number(tour.pricePerPerson)).toFixed(2));
       return {
         partnerId: tour.partnerId,
         assigneeId: null as string | null,
         subtotal,
         tax: this.taxAmount(BookingType.TOUR, subtotal),
-        scheduledAt: details.travelDate ? this.parseIstDate(details.travelDate) : null,
+        scheduledAt,
         lockKey: `${tour.id}:${String(details.travelDate ?? '')}`,
         details: { ...details, tourName: tour.name, travelers, quantity: travelers },
       };
@@ -1302,13 +1303,14 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       if (maxGroup > 0 && travelers > maxGroup) {
         throw new BadRequestException(`This tour allows up to ${maxGroup} traveler(s).`);
       }
+      const scheduledAt = this.assertValidTourDate(details.travelDate);
       const subtotal = Number((unit * travelers).toFixed(2));
       return {
         partnerId: listing.userId,
         assigneeId: null as string | null,
         subtotal,
         tax: this.taxAmount(BookingType.TOUR, subtotal),
-        scheduledAt: details.travelDate ? this.parseIstDate(details.travelDate) : null,
+        scheduledAt,
         lockKey: `${listing.id}:${String(details.travelDate ?? '')}`,
         details: { ...meta, tourName: listing.title, travelers, quantity: travelers },
       };
@@ -1992,6 +1994,18 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       }
     }
     return null;
+  }
+
+  private assertValidTourDate(rawDate: unknown) {
+    if (rawDate == null || String(rawDate).trim() === '') return null;
+    const key = this.dayKey(rawDate);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) {
+      throw new BadRequestException('Pick a valid travel date');
+    }
+    if (key < this.todayIstKey()) {
+      throw new BadRequestException('Travel date cannot be in the past');
+    }
+    return this.parseIstDate(key);
   }
 
   private assertValidHotelDates(checkIn: string, checkOut: string) {

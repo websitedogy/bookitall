@@ -54,7 +54,7 @@ export function NearbyProfessionals({
   const [ads, setAds] = useState<PublicListingPost[]>(() =>
     vehicleType ? initialAds.filter((ad) => matchesVehicle(ad, vehicleType, category)) : initialAds,
   );
-  const [stayTab, setStayTab] = useState<"hotel" | "homestay">("hotel");
+  const [stayTab, setStayTab] = useState<"all" | "hotel" | "homestay">("all");
   const [loading, setLoading] = useState(false);
   const [locationVersion, setLocationVersion] = useState(0);
 
@@ -129,12 +129,18 @@ export function NearbyProfessionals({
   }
 
   const vehicleFilteredAds = vehicleType ? ads.filter((ad) => matchesVehicle(ad, vehicleType, category)) : ads;
-  const visible = category === "hotels" ? vehicleFilteredAds.filter((ad) => stayKindOf(ad) === stayTab) : vehicleFilteredAds;
+  const visible =
+    category === "hotels"
+      ? stayTab === "all"
+        ? vehicleFilteredAds
+        : vehicleFilteredAds.filter((ad) => stayKindOf(ad) === stayTab)
+      : vehicleFilteredAds;
   const stayTabs =
     category === "hotels" ? (
-      <div className="flex gap-2 px-3 pt-3 md:px-7" role="tablist" aria-label="Stay type">
+      <div className="flex flex-wrap gap-2 px-3 pt-3 md:px-7" role="tablist" aria-label="Stay type">
         {(
           [
+            ["all", "All stays"],
             ["hotel", "Hotels"],
             ["homestay", "Home stays"],
           ] as const
@@ -181,7 +187,11 @@ export function NearbyProfessionals({
                 <Link href={href} className="min-w-0">
                   <span className="block truncate text-[15px] font-semibold tracking-tight text-[var(--studio-ink)]">{ad.title}</span>
                   <span className="mt-0.5 block truncate text-[13px] text-[var(--studio-muted)]">
-                    {[ad.vehicleType, ad.loadCapacity, ad.serviceType].filter(Boolean).join(" · ") || ad.category || ad.vendor}
+                    {category === "hotels"
+                      ? stayKindOf(ad) === "homestay"
+                        ? "Homestay"
+                        : "Hotel"
+                      : [ad.vehicleType, ad.loadCapacity, ad.serviceType].filter(Boolean).join(" · ") || ad.category || ad.vendor}
                   </span>
                   {ad.location || ad.distanceKm != null ? (
                     <span className="mt-0.5 flex items-center gap-1 truncate text-[12px] text-[var(--studio-muted)]">

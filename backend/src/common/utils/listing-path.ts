@@ -32,7 +32,9 @@ export function vendorListingCanonicalPath(row: {
   fields?: Record<string, string>;
 }) {
   const slug = vendorListingSlug(row.title, row.id, row.category);
-  if (row.category === 'hotels') return `/hotels/${vendorListingCitySlug(row.fields)}/${slug}`;
+  if (row.category === 'hotels' || row.category === 'homestay' || row.category === 'homestays') {
+    return `/hotels/${vendorListingCitySlug(row.fields)}/${slug}`;
+  }
   if (row.category === 'tours') return `/tours/${slug}`;
   if (row.category === 'cabs') return `/cabs/${slug}`;
   const browse = CITY_BROWSE[row.category] ?? `/${row.category}`;

@@ -1,3 +1,10 @@
+class MobileServiceOption {
+  const MobileServiceOption({required this.name, required this.amount});
+
+  final String name;
+  final double amount;
+}
+
 class HotelRoomOption {
   const HotelRoomOption({
     required this.name,
@@ -44,6 +51,7 @@ class BookingDraft {
     this.maxGuests,
     this.maxGroupSize,
     this.rooms = const [],
+    this.serviceOptions = const [],
   });
 
   final String listingId;
@@ -76,6 +84,7 @@ class BookingDraft {
   final int? maxGuests;
   final int? maxGroupSize;
   final List<HotelRoomOption> rooms;
+  final List<MobileServiceOption> serviceOptions;
 
   bool get isHotel => categoryId == 'hotels' || categoryId == 'homestay' || categoryId == 'homestays';
   bool get isTour => categoryId == 'tours';

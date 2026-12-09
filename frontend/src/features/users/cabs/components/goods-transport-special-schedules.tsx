@@ -86,6 +86,13 @@ export function GoodsTransportSpecialSchedules({
           },
         }),
       });
+      if (result.data?.id) {
+        await api(`/bookings/${result.data.id}/pay`, {
+          method: "POST",
+          token,
+          body: JSON.stringify({ method: "CASH" }),
+        });
+      }
       router.push(result.data?.id ? `/my-bookings/${result.data.id}` : "/my-bookings");
     } catch (cause: unknown) {
       setError(cause instanceof Error ? cause.message : "Could not book this schedule.");

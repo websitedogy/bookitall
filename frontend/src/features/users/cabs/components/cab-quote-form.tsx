@@ -257,6 +257,13 @@ export function CabBookingFlow() {
           },
         }),
       });
+      if (created.data?.id) {
+        await api(`/bookings/${created.data.id}/pay`, {
+          method: "POST",
+          token,
+          body: JSON.stringify({ method: "CASH" }),
+        });
+      }
       window.sessionStorage.removeItem(DRAFT_KEY);
       router.push(created.data?.id ? `/my-bookings/${created.data.id}` : "/my-bookings");
     } catch (err) {

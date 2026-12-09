@@ -122,6 +122,13 @@ export function ScheduledCabTrips({ partnerId, vendor, embedded = false }: { par
           },
         }),
       });
+      if (result.data?.id) {
+        await api(`/bookings/${result.data.id}/pay`, {
+          method: "POST",
+          token,
+          body: JSON.stringify({ method: "CASH" }),
+        });
+      }
       router.push(result.data?.id ? `/my-bookings/${result.data.id}` : "/my-bookings");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not request these seats.");

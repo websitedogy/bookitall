@@ -65,6 +65,8 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
             childPolicy: detail?.childPolicy ?? '',
             maxGuests: detail?.maxGuests,
             maxGroupSize: detail?.maxGroupSize,
+            serviceOptions: detail?.serviceOptions ?? const [],
+            selectedService: (detail?.serviceOptions.isNotEmpty ?? false) ? detail!.serviceOptions.first.name : null,
           ),
         ),
       ),

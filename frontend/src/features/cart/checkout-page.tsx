@@ -33,7 +33,7 @@ export function CheckoutPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const hotelCheckout = items.length > 0 && items.every((item) => item.categoryId === "hotels");
+  const hotelCheckout = items.length > 0 && items.every((item) => ["hotels", "homestay", "homestays"].includes(item.categoryId));
   const payMethods = [
     {
       id: "CASH" as const,
@@ -44,9 +44,9 @@ export function CheckoutPage() {
   ];
   const guest = items.find((item) => item.guestName?.trim() || item.guestPhone?.trim());
   const totals = quote ?? localTotals;
-  const needsAddress = items.some((item) => !["hotels", "tours"].includes(item.categoryId));
+  const needsAddress = items.some((item) => !["hotels", "homestay", "homestays", "tours"].includes(item.categoryId));
   const stayLocation = items.find(
-    (item) => ["hotels", "tours"].includes(item.categoryId) && (item.address || item.customerLat != null),
+    (item) => ["hotels", "homestay", "homestays", "tours"].includes(item.categoryId) && (item.address || item.customerLat != null),
   );
 
   const quoteItems = useMemo(() => toCheckoutItems(items), [items]);
@@ -104,7 +104,7 @@ export function CheckoutPage() {
       router.push("/");
       return;
     }
-    const needsAddressNow = items.some((item) => !["hotels", "tours"].includes(item.categoryId));
+    const needsAddressNow = items.some((item) => !["hotels", "homestay", "homestays", "tours"].includes(item.categoryId));
     if (needsAddressNow && !address.trim() && items.every((item) => !item.address)) {
       setError("Add a service address so the vendor can reach you.");
       return;

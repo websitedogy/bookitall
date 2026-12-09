@@ -21,6 +21,9 @@ import { vendorListingCanonicalPath } from '../../common/utils/listing-path';
 import { NotificationType } from '../../common/enums/notification.enum';
 import { Hotel } from '../hotels/entities/hotel.entity';
 import { HotelRoomType } from '../hotels/entities/hotel-room-type.entity';
+import { Tour } from '../tours/entities/tour.entity';
+import { HomeService } from '../home-services/entities/home-service.entity';
+import { Vehicle } from '../cabs/entities/vehicle.entity';
 import { parseMaxGuestsValue, parseRoomRates } from '../hotels/room-rates.util';
 import { slugify } from '../../common/utils/slugify';
 
@@ -61,6 +64,8 @@ const HOME_CATEGORY: Record<string, string> = {
 
 const LABELS: Record<string, string> = {
   hotels: 'Hotels',
+  homestay: 'Homestay',
+  homestays: 'Homestay',
   tours: 'Tours',
   cabs: 'Cabs',
   electrician: 'Electrician',
@@ -433,12 +438,7 @@ export class VendorListingsService {
     listing.reviewedAt = null;
     listing.reviewedBy = null;
     const saved = await this.listings.save(listing);
-    if (this.isStayCategory(saved.category) && saved.catalogId) {
-      await this.dataSource.getRepository(Hotel).update(
-        { id: saved.catalogId },
-        { isActive: false },
-      );
-    }
+    await this.setCatalogActive(saved, false);
     await this.notifyNewPost(saved);
     return saved;
   }
@@ -708,8 +708,8 @@ export class VendorListingsService {
     row.reviewedBy = adminId;
     if (this.isStayCategory(row.category)) {
       row.catalogId = await this.syncHotelCatalog(row);
-    } else if (!row.catalogId) {
-      row.catalogId = await this.createCatalog(row);
+    } else {
+      row.catalogId = await this.syncNonHotelCatalog(row);
     }
     await this.listings.save(row);
     const owner = await this.users.getOrFail(row.userId);
@@ -726,13 +726,144 @@ export class VendorListingsService {
     row.reviewedAt = new Date();
     row.reviewedBy = adminId;
     await this.listings.save(row);
-    if (this.isStayCategory(row.category) && row.catalogId) {
-      await this.dataSource.getRepository(Hotel).update(
-        { id: row.catalogId },
-        { isActive: false },
-      );
-    }
+    await this.setCatalogActive(row, false);
     return this.toPost(row);
+  }
+
+  private async setCatalogActive(row: VendorListing, isActive: boolean) {
+    if (this.isStayCategory(row.category) && row.catalogId) {
+      await this.dataSource.getRepository(Hotel).update({ id: row.catalogId }, { isActive });
+      return;
+    }
+    if (row.category === 'tours' && row.catalogId) {
+      await this.dataSource.getRepository(Tour).update({ id: row.catalogId }, { isActive });
+      return;
+    }
+    if ((row.category === 'cabs' || row.category === 'public-transport')) {
+      const ids = this.vehicleIdsForListing(row);
+      if (ids.length) {
+        await this.dataSource
+          .getRepository(Vehicle)
+          .createQueryBuilder()
+          .update(Vehicle)
+          .set({ isActive })
+          .whereInIds(ids)
+          .execute();
+      }
+      return;
+    }
+    if (HOME_CATEGORY[row.category] && row.catalogId) {
+      await this.dataSource.getRepository(HomeService).update({ id: row.catalogId }, { isActive });
+    }
+  }
+
+  private vehicleIdsForListing(row: VendorListing): string[] {
+    const ids = new Set<string>();
+    if (row.catalogId) ids.add(row.catalogId);
+    const raw = row.fields?.scheduleVehicleIds;
+    if (raw) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const id of parsed) {
+            if (typeof id === 'string' && id) ids.add(id);
+          }
+        }
+      } catch {
+        // ignore invalid json
+      }
+    }
+    return [...ids];
+  }
+
+  private async syncNonHotelCatalog(row: VendorListing): Promise<string | null> {
+    if (!row.catalogId) {
+      return this.createCatalog(row);
+    }
+    const fields = row.fields ?? {};
+    const city =
+      fields.city ||
+      (fields.location
+        ?.split(',')
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .slice(-2, -1)[0]) ||
+      'Hyderabad';
+    const locationLabel = fields.location || [fields.area, city, fields.state].filter(Boolean).join(', ');
+
+    if (row.category === 'tours') {
+      const tourRepo = this.dataSource.getRepository(Tour);
+      const tour = await tourRepo.findOne({ where: { id: row.catalogId } });
+      if (!tour) return this.createCatalog(row);
+      const durationValue = String(fields.duration || fields.tripDuration || '');
+      const durationCount = Number(durationValue.replace(/\D/g, '')) || 1;
+      const isHourlyDuration = /hours?/i.test(durationValue);
+      const durationHours = isHourlyDuration ? durationCount : null;
+      const durationDays = isHourlyDuration ? 1 : /weeks?/i.test(durationValue) ? durationCount * 7 : durationCount;
+      const rawGroup = String(fields.maxGroupSize || fields.groupSize || '');
+      const groupNums = rawGroup.match(/\d+/g)?.map(Number).filter((n) => Number.isFinite(n) && n > 0) ?? [];
+      const groupSize = groupNums.length ? Math.max(...groupNums) : 10;
+      const price = Number(fields.price || fields.priceFrom || tour.pricePerPerson || 0);
+      tour.name = fields.packageName || fields.shopName || row.title;
+      tour.description = [fields.inclusions, fields.travelType, locationLabel].filter(Boolean).join(' · ') || row.title;
+      tour.destination = fields.destinations?.split(',')[0]?.trim() || city;
+      tour.city = city;
+      tour.durationDays = durationDays;
+      tour.durationHours = durationHours;
+      if (Number.isFinite(price) && price > 0) tour.pricePerPerson = price.toFixed(2);
+      tour.groupSize = groupSize;
+      if (row.photoUrls?.[0]) tour.coverImageUrl = row.photoUrls[0];
+      tour.highlights = (fields.inclusions || '')
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      tour.isActive = true;
+      await tourRepo.save(tour);
+      return tour.id;
+    }
+
+    if (row.category === 'cabs' || row.category === 'public-transport') {
+      const ids = this.vehicleIdsForListing(row);
+      if (ids.length) {
+        const vehicleRepo = this.dataSource.getRepository(Vehicle);
+        await vehicleRepo
+          .createQueryBuilder()
+          .update(Vehicle)
+          .set({ isActive: true })
+          .whereInIds(ids)
+          .execute();
+        if (row.category === 'cabs' && row.catalogId) {
+          const perKm = Number(fields.price || 0);
+          const seats = Number(fields.seats || 0);
+          const primary = await vehicleRepo.findOne({ where: { id: row.catalogId } });
+          if (primary) {
+            if (Number.isFinite(perKm) && perKm > 0) primary.perKmRate = perKm.toFixed(2);
+            if (Number.isInteger(seats) && seats > 0) primary.seats = seats;
+            primary.isActive = true;
+            await vehicleRepo.save(primary);
+          }
+        }
+      }
+      return row.catalogId;
+    }
+
+    if (HOME_CATEGORY[row.category]) {
+      const serviceRepo = this.dataSource.getRepository(HomeService);
+      const service = await serviceRepo.findOne({ where: { id: row.catalogId } });
+      if (!service) return this.createCatalog(row);
+      const basePrice = this.numericPrice(row);
+      service.name = row.title;
+      service.category = HOME_CATEGORY[row.category] ?? row.category;
+      service.city = city;
+      if (basePrice != null && basePrice > 0) service.basePrice = basePrice.toFixed(2);
+      service.durationMinutes = fields.priceUnit === 'PER_HOUR' ? 60 : 90;
+      if (row.photoUrls?.[0]) service.coverImageUrl = row.photoUrls[0];
+      service.isActive = true;
+      await serviceRepo.save(service);
+      return service.id;
+    }
+
+    return row.catalogId;
   }
 
   private isStayCategory(category: string) {
@@ -895,11 +1026,13 @@ export class VendorListingsService {
         vehicleIds.push(vehicle.id);
       }
       fields.scheduleVehicleIds = JSON.stringify(vehicleIds);
+      row.fields = { ...fields };
       return vehicleIds[0];
     }
     if (row.category === 'public-transport') {
       const vehicle = await this.createPublicTransportScheduleVehicle(row);
       fields.scheduleVehicleIds = JSON.stringify([vehicle.id]);
+      row.fields = { ...fields };
     }
     if (row.category === 'tours') {
       const durationValue = String(fields.duration || fields.tripDuration || '');

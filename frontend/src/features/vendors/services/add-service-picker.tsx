@@ -60,7 +60,7 @@ export function AddServicePicker() {
                   />
                 </span>
                 <span className="line-clamp-2 w-full text-[12px] font-medium leading-tight text-[var(--text)] md:line-clamp-none md:text-sm">
-                  {service.name}
+                  {service.id === "hotels" ? "Hotels & Homestays" : service.name}
                 </span>
               </Link>
             </li>

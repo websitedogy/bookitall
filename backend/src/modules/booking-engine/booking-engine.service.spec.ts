@@ -438,6 +438,18 @@ describe('BookingEngineService', () => {
           ],
         }),
       ).rejects.toThrow(/up to 6 traveler/i);
+
+      await expect(
+        service.quote({
+          items: [
+            {
+              listingId: 'listing-t1',
+              quantity: 2,
+              details: { travelers: 2, travelDate: futureDay(-2) },
+            },
+          ],
+        }),
+      ).rejects.toThrow(/past/i);
     });
 
     it('uses selectedService price for home-services, local-shops, and cloud-kitchen listings', async () => {

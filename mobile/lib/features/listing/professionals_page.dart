@@ -20,6 +20,18 @@ class _ProfessionalsPageState extends State<ProfessionalsPage> {
   List<CustomerAd> _ads = [];
   bool _loading = true;
   String _error = '';
+  String _stayFilter = 'all';
+
+  bool get _isStayCategory => widget.service.id == 'hotels';
+
+  String _stayKindOf(CustomerAd ad) {
+    return ad.stayKind.trim().toLowerCase() == 'homestay' ? 'homestay' : 'hotel';
+  }
+
+  List<CustomerAd> get _visibleAds {
+    if (!_isStayCategory || _stayFilter == 'all') return _ads;
+    return _ads.where((ad) => _stayKindOf(ad) == _stayFilter).toList(growable: false);
+  }
 
   @override
   void initState() {
@@ -96,15 +108,44 @@ class _ProfessionalsPageState extends State<ProfessionalsPage> {
                             child: ListView(
                               padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                               children: [
-                                for (final ad in _ads)
-                                  _NearbyCard(
-                                    ad: ad,
-                                    onTap: () {
-                                      Navigator.of(context).push(
-                                        MaterialPageRoute<void>(builder: (_) => ListingDetailPage(ad: ad)),
-                                      );
-                                    },
+                                if (_isStayCategory)
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(2, 4, 2, 12),
+                                    child: Wrap(
+                                      spacing: 8,
+                                      children: [
+                                        for (final tab in const [('all', 'All stays'), ('hotel', 'Hotels'), ('homestay', 'Home stays')])
+                                          ChoiceChip(
+                                            label: Text(tab.$2),
+                                            selected: _stayFilter == tab.$1,
+                                            onSelected: (_) => setState(() => _stayFilter = tab.$1),
+                                            selectedColor: AppColors.primary,
+                                            labelStyle: TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              color: _stayFilter == tab.$1 ? Colors.white : AppColors.studioInk,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ),
+                                if (_visibleAds.isEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Text(
+                                      _stayFilter == 'homestay' ? 'No home stays listed yet.' : 'No hotels listed yet.',
+                                      style: const TextStyle(color: AppColors.studioMuted),
+                                    ),
+                                  )
+                                else
+                                  for (final ad in _visibleAds)
+                                    _NearbyCard(
+                                      ad: ad,
+                                      onTap: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(builder: (_) => ListingDetailPage(ad: ad)),
+                                        );
+                                      },
+                                    ),
                               ],
                             ),
                           ),
@@ -163,7 +204,9 @@ class _NearbyCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        ad.category.isEmpty ? ad.vendor : ad.category,
+                        ad.categoryId == 'hotels'
+                            ? (ad.stayKind.trim().toLowerCase() == 'homestay' ? 'Homestay' : 'Hotel')
+                            : (ad.category.isEmpty ? ad.vendor : ad.category),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 13, color: AppColors.studioMuted),
