@@ -8,7 +8,7 @@ import { api, ApiError } from "@/shared/lib/api";
 import { formatIstDate, formatIstDateTime, inr } from "@/shared/lib/format";
 import type { Booking } from "@/shared/types/catalog";
 import { cn } from "@/shared/lib/cn";
-import { serviceLocationOf, vendorSeesCustomerLocation, customerNameOf, customerPhoneOf, serviceLabelOf, hotelStatusLabel, serviceCanCloseWithCode, CustomerCompletionCode, VendorCompletionForm } from "@/features/booking/components/bookings-list";
+import { serviceLocationOf, vendorSeesCustomerLocation, vendorSeesCustomerPhone, customerNameOf, customerPhoneOf, serviceLabelOf, hotelStatusLabel, serviceCanCloseWithCode, CustomerCompletionCode, VendorCompletionForm } from "@/features/booking/components/bookings-list";
 import { VendorRejectPanel } from "@/features/vendors/my-orders/vendor-reject-panel";
 import { emptyPayment, PaymentFields, paymentPayload } from "@/features/cart/payment-fields";
 
@@ -177,7 +177,7 @@ export function BookingDetailPage({ id }: { id: string }) {
           {booking.serviceStartedAt ? <Row label="Service started" value={formatIstDateTime(booking.serviceStartedAt)} /> : null}
           {booking.completedAt ? <Row label="Service completed" value={formatIstDateTime(booking.completedAt)} /> : null}
           {booking.details?.seatsRequested ? <Row label="Seats" value={String(booking.details.seatsRequested)} /> : null}
-          {isVendorView && customerPhoneOf(booking) ? <Row label="Customer phone" value={customerPhoneOf(booking)} /> : null}
+          {isVendorView && vendorSeesCustomerPhone(booking) && customerPhoneOf(booking) ? <Row label="Customer phone" value={customerPhoneOf(booking)} /> : null}
           {booking.details?.roomName ? <Row label="Room" value={String(booking.details.roomName)} /> : null}
           {booking.type === "HOTEL" && booking.details?.quantity ? (
             <Row

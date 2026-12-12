@@ -7,7 +7,7 @@ import { useAuth } from "@/features/auth/store";
 import { inr } from "@/shared/lib/format";
 import type { Booking } from "@/shared/types/catalog";
 import { MapPin } from "lucide-react";
-import { titleOf, serviceLocationOf, vendorSeesCustomerLocation, customerNameOf, customerPhoneOf, serviceLabelOf } from "@/features/booking/components/bookings-list";
+import { serviceLocationOf, vendorSeesCustomerLocation, customerNameOf, serviceLabelOf } from "@/features/booking/components/bookings-list";
 import { VendorRejectPanel } from "@/features/vendors/my-orders/vendor-reject-panel";
 import { playOrderChime, unlockOrderChime } from "@/shared/lib/order-chime";
 
@@ -129,7 +129,7 @@ export function VendorOrderAlert() {
           {customerNameOf(current) || serviceLabelOf(current)}
         </h2>
         <p className="mt-1 text-sm text-slate-500">
-          {[serviceLabelOf(current), current.bookingNumber, customerPhoneOf(current)].filter(Boolean).join(" · ")}
+          {[serviceLabelOf(current), current.bookingNumber].filter(Boolean).join(" · ")}
         </p>
         {vendorSeesCustomerLocation(current) && serviceLocationOf(current) ? (
           <p className="mt-3 flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-sm leading-5 text-slate-800">

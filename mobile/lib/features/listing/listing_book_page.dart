@@ -22,7 +22,7 @@ class ListingBookPage extends StatefulWidget {
 
 class _ListingBookPageState extends State<ListingBookPage> {
   final _house = TextEditingController();
-  final _building = TextEditingController();
+  final _state = TextEditingController();
   final _address = TextEditingController();
   final _drop = TextEditingController();
   final _notes = TextEditingController();
@@ -122,7 +122,7 @@ class _ListingBookPageState extends State<ListingBookPage> {
   @override
   void dispose() {
     _house.dispose();
-    _building.dispose();
+    _state.dispose();
     _address.dispose();
     _drop.dispose();
     _notes.dispose();
@@ -132,12 +132,15 @@ class _ListingBookPageState extends State<ListingBookPage> {
   }
 
   String _exactAddress() {
-    final pin = [_house.text.trim(), _building.text.trim()].where((p) => p.isNotEmpty).join(', ');
+    final house = _house.text.trim();
+    final state = _state.text.trim();
     final rest = _address.text.trim();
-    if (pin.isEmpty) return rest;
-    if (rest.isEmpty) return pin;
-    if (rest.toLowerCase().contains(pin.toLowerCase())) return rest;
-    return '$pin, $rest';
+    final parts = <String>[
+      if (house.isNotEmpty && !rest.toLowerCase().contains(house.toLowerCase())) house,
+      if (rest.isNotEmpty) rest,
+      if (state.isNotEmpty && !rest.toLowerCase().contains(state.toLowerCase())) state,
+    ];
+    return parts.join(', ');
   }
 
   BookingDraft _buildDraft(String when) {
@@ -218,12 +221,12 @@ class _ListingBookPageState extends State<ListingBookPage> {
       }
       return true;
     }
-    if (_house.text.trim().isEmpty && _building.text.trim().isEmpty) {
-      setState(() => _error = 'Add house / flat number or building name.');
+    if (_house.text.trim().isEmpty && _state.text.trim().isEmpty) {
+      setState(() => _error = 'Add house / flat number or state.');
       return false;
     }
     if (_exactAddress().trim().isEmpty) {
-      setState(() => _error = 'Add house / building number and the service location first.');
+      setState(() => _error = 'Add house / flat number and the service location first.');
       return false;
     }
     return true;
@@ -341,7 +344,7 @@ class _ListingBookPageState extends State<ListingBookPage> {
                                 children: [
                                   Expanded(child: TextField(controller: _house, decoration: _sheetDec('House / flat', '12A'))),
                                   const SizedBox(width: 8),
-                                  Expanded(child: TextField(controller: _building, decoration: _sheetDec('Building', 'Name'))),
+                                  Expanded(child: TextField(controller: _state, decoration: _sheetDec('State', 'State'))),
                                 ],
                               ),
                               const SizedBox(height: 8),
@@ -357,8 +360,8 @@ class _ListingBookPageState extends State<ListingBookPage> {
                       const SizedBox(height: 12),
                       FilledButton(
                         onPressed: () {
-                          if (_house.text.trim().isEmpty && _building.text.trim().isEmpty) {
-                            setSheet(() => localError = 'Add house / flat number or building name.');
+                          if (_house.text.trim().isEmpty && _state.text.trim().isEmpty) {
+                            setSheet(() => localError = 'Add house / flat number or state.');
                             return;
                           }
                           if (_address.text.trim().isEmpty) {
@@ -396,7 +399,7 @@ class _ListingBookPageState extends State<ListingBookPage> {
           lat: _lat!,
           lng: _lng!,
           house: _house.text,
-          building: _building.text,
+          stateName: _state.text,
           address: _address.text,
         ),
       ),
@@ -404,7 +407,7 @@ class _ListingBookPageState extends State<ListingBookPage> {
     if (!mounted || picked == null) return;
     setState(() {
       _house.text = picked.house;
-      _building.text = picked.building;
+      _state.text = picked.stateName;
       _address.text = picked.address;
       _lat = picked.lat;
       _lng = picked.lng;
@@ -450,15 +453,6 @@ class _ListingBookPageState extends State<ListingBookPage> {
       }
 
       final house = pick(['house_number', 'housenumber']);
-      final rawBuilding = pick(['amenity', 'shop', 'office', 'tourism', 'leisure']);
-      final named = json['name'] is String ? (json['name'] as String).trim() : '';
-      final type = json['addresstype'] is String ? json['addresstype'] as String : '';
-      const areas = {'suburb', 'village', 'hamlet', 'town', 'city', 'neighbourhood', 'neighborhood', 'road', 'county'};
-      final building = rawBuilding.isNotEmpty && rawBuilding.toLowerCase() != 'yes'
-          ? rawBuilding
-          : named.isNotEmpty && named.toLowerCase() != 'yes' && !areas.contains(type)
-            ? named
-            : '';
       final road = pick(['road', 'pedestrian', 'neighbourhood', 'suburb']);
       final area = pick(['suburb', 'neighbourhood', 'city_district']);
       final city = pick(['city', 'town', 'village', 'county']);
@@ -472,7 +466,7 @@ class _ListingBookPageState extends State<ListingBookPage> {
       if (!mounted) return;
       setState(() {
         if (house.isNotEmpty) _house.text = house;
-        if (building.isNotEmpty) _building.text = building;
+        if (state.isNotEmpty) _state.text = state;
         _address.text = full.isNotEmpty ? full : '${position.latitude}, ${position.longitude}';
         _lat = position.latitude;
         _lng = position.longitude;

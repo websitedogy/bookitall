@@ -4,6 +4,7 @@ export type StreetAddress = {
   full: string;
   houseNumber?: string;
   buildingName?: string;
+  state?: string;
 };
 
 export type NominatimAddress = {
@@ -189,6 +190,10 @@ export function withBuildingDetails(houseNumber?: string, buildingName?: string,
   return unique([houseNumber, buildingName, ...(rest ?? "").split(",")]).join(", ");
 }
 
+export function withStateDetails(houseNumber?: string, state?: string, rest?: string) {
+  return unique([houseNumber, ...(rest ?? "").split(","), state]).join(", ");
+}
+
 export function formatExactAddress(address: NominatimAddress, displayName?: string): StreetAddress {
   const display = stripPlusCodes(displayName || address.formatted_address);
   const parsed = parsePinFromFormatted(display);
@@ -243,6 +248,7 @@ export function formatExactAddress(address: NominatimAddress, displayName?: stri
     full: full || line1,
     houseNumber: houseNo,
     buildingName: building,
+    state: address.state?.trim() || undefined,
   };
 }
 

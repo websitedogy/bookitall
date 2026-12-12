@@ -126,6 +126,15 @@ function customerFeedbackOf(booking: Booking) {
   };
 }
 
+export function vendorSeesCustomerPhone(booking: Booking) {
+  return (
+    booking.status === "CONFIRMED" ||
+    booking.status === "ASSIGNED" ||
+    booking.status === "IN_PROGRESS" ||
+    booking.status === "COMPLETED"
+  );
+}
+
 export function vendorSeesCustomerLocation(booking: Booking) {
   if (booking.status === "CONFIRMED" || booking.status === "ASSIGNED" || booking.status === "IN_PROGRESS" || booking.status === "COMPLETED") {
     return true;
@@ -265,7 +274,7 @@ export function BookingsList({
           scope === "orders" && !vendorSeesCustomerLocation(booking) ? "" : serviceLocationOf(booking);
         const customerCoordinates = customerCoordinatesOf(booking);
         const summaryLine = scope === "orders"
-          ? [serviceLabelOf(booking), customerPhoneOf(booking)].filter(Boolean).join(" · ")
+          ? [serviceLabelOf(booking), vendorSeesCustomerPhone(booking) ? customerPhoneOf(booking) : ""].filter(Boolean).join(" · ")
           : "";
         const feedback = customerFeedbackOf(booking);
         return (

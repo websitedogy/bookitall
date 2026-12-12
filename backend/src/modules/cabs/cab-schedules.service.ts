@@ -343,7 +343,7 @@ export class CabSchedulesService implements OnModuleInit {
       createdAt: request.createdAt,
       customer: {
         fullName: request.customer.fullName,
-        phone: request.customer.phone,
+        phone: request.status === 'ACCEPTED' ? request.customer.phone : '',
       },
       schedule: this.scheduleSummary(request.schedule),
     }));

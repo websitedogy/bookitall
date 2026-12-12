@@ -473,7 +473,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (scope !== 'orders') {
       for (const row of data) await this.ensureCompletionCode(row);
     }
-    return { data: data.map((row) => this.forViewer(row, userId, role)), total };
+    return { data: data.map((row) => this.forViewer(row, userId, role, scope === 'orders')), total };
   }
 
   async listAll(page = 1, limit = 20, type?: BookingType) {
@@ -540,16 +540,23 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     throw new ForbiddenException('Not allowed to view this booking');
   }
 
-  private forViewer(booking: Booking, userId: string, role: string) {
-    const showCode = booking.customerId === userId && !isPanelRole(role);
-    if (this.maySeeCustomerAddress(booking, userId, role)) {
+  private forViewer(booking: Booking, userId: string, role: string, asVendor = false) {
+    const showCode = !asVendor && booking.customerId === userId && !isPanelRole(role);
+    const showAddress = this.maySeeCustomerAddress(booking, userId, role, asVendor);
+    const showPhone = this.maySeeCustomerPhone(booking, userId, role, asVendor);
+    if (showAddress && showPhone) {
       return showCode ? booking : this.hideCode(booking);
     }
     const details = { ...(booking.details ?? {}) };
-    delete details.address;
-    delete details.pickupAddress;
-    delete details.dropAddress;
-    delete details.location;
+    if (!showAddress) {
+      delete details.address;
+      delete details.pickupAddress;
+      delete details.dropAddress;
+      delete details.location;
+    }
+    if (!showPhone) {
+      delete details.customerPhone;
+    }
     const view = Object.assign(Object.create(Object.getPrototypeOf(booking)) as Booking, booking, { details });
     return showCode ? view : this.hideCode(view);
   }
@@ -601,24 +608,35 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
   }
 
   private present(booking: Booking, userId: string, role: string) {
-    if (booking.customerId === userId && !isPanelRole(role)) return booking;
-    return this.hideCode(booking);
+    return this.forViewer(booking, userId, role);
   }
 
-  private maySeeCustomerAddress(booking: Booking, userId: string, role: string) {
+  private isConfirmedOrBeyond(status: BookingStatus) {
+    return (
+      status === BookingStatus.CONFIRMED ||
+      status === BookingStatus.ASSIGNED ||
+      status === BookingStatus.IN_PROGRESS ||
+      status === BookingStatus.COMPLETED
+    );
+  }
+
+  private maySeeCustomerPhone(booking: Booking, userId: string, role: string, asVendor = false) {
     if (isPanelRole(role)) return true;
-    if (booking.customerId === userId) return true;
+    if (!asVendor && booking.customerId === userId) return true;
+    const isVendor = booking.partnerId === userId || booking.assigneeId === userId;
+    if (!isVendor) return true;
+    return this.isConfirmedOrBeyond(booking.status);
+  }
+
+  private maySeeCustomerAddress(booking: Booking, userId: string, role: string, asVendor = false) {
+    if (isPanelRole(role)) return true;
+    if (!asVendor && booking.customerId === userId) return true;
     const isVendor = booking.partnerId === userId || booking.assigneeId === userId;
     if (!isVendor) return true;
     if (booking.status === BookingStatus.PENDING) {
       return !booking.escalatedToAdmin && !this.vendorDeadlinePassed(booking);
     }
-    return (
-      booking.status === BookingStatus.CONFIRMED
-      || booking.status === BookingStatus.ASSIGNED
-      || booking.status === BookingStatus.IN_PROGRESS
-      || booking.status === BookingStatus.COMPLETED
-    );
+    return this.isConfirmedOrBeyond(booking.status);
   }
 
   async stats() {

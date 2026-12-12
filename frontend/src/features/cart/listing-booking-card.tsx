@@ -10,7 +10,7 @@ import { PickupMapPicker } from "@/features/cart/pickup-map-picker";
 import { defaultDate, defaultSlot, pad } from "@/features/cart/pricing";
 import { inr, priceUnitWord } from "@/shared/lib/format";
 import { getExactPosition, getQuickPosition, locateExactPlace, writeSavedLocation } from "@/shared/lib/geo";
-import { withBuildingDetails } from "@/shared/lib/format-address";
+import { withStateDetails } from "@/shared/lib/format-address";
 
 export type BookableRoom = {
   name: string;
@@ -106,7 +106,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   const [checkOut, setCheckOut] = useState(isHotel ? "" : defaultDate(2));
   const [address, setAddress] = useState("");
   const [houseNumber, setHouseNumber] = useState("");
-  const [buildingName, setBuildingName] = useState("");
+  const [stateName, setStateName] = useState("");
   const [pickupAddress, setPickupAddress] = useState("");
   const [dropAddress, setDropAddress] = useState("");
   const [notes, setNotes] = useState("");
@@ -157,7 +157,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   const estimate = stayQuote?.total ?? (isTour ? unitPrice * travelers : unitPrice);
 
   function exactAddress() {
-    return withBuildingDetails(houseNumber, buildingName, isCab ? pickupAddress || address : address);
+    return withStateDetails(houseNumber, stateName, isCab ? pickupAddress || address : address);
   }
 
   function toCartItem(when: string, extras?: { address?: string; lat?: number; lng?: number }) {
@@ -208,12 +208,12 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   function goCheckout(when: string) {
     try {
       setFormError("");
-      if (!isStay && !houseNumber.trim() && !buildingName.trim()) {
-        setFormError("Add house / flat number or building name.");
+      if (!isStay && !houseNumber.trim() && !stateName.trim()) {
+        setFormError("Add house / flat number or state.");
         return;
       }
       if (!isStay && !exactAddress().trim()) {
-        setFormError("Add house / building number and the service location first.");
+        setFormError("Add house / flat number and the service location first.");
         return;
       }
       addItem(
@@ -237,7 +237,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
       const place = await locateExactPlace(lat, lng);
       full = place.full || [place.line1, place.line2].filter(Boolean).join(", ") || full;
       if (place.houseNumber?.trim()) setHouseNumber(place.houseNumber);
-      if (place.buildingName?.trim()) setBuildingName(place.buildingName);
+      if (place.state?.trim()) setStateName(place.state);
       if (persistGps) writeSavedLocation({ ...place, lat, lng, source: "gps" });
     } catch {
       if (persistGps) writeSavedLocation({ line1: full, line2: "", full, lat, lng, source: "gps" });
@@ -354,8 +354,8 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
 
   function stayCheckout() {
     const loc = exactAddress().trim();
-    if (!houseNumber.trim() && !buildingName.trim()) {
-      setFormError("Add house / flat number or building name so the vendor can find the door.");
+    if (!houseNumber.trim() && !stateName.trim()) {
+      setFormError("Add house / flat number or state so the vendor can find the location.");
       return;
     }
     if (!loc) {
@@ -400,8 +400,8 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   function confirmMapLocation() {
     try {
       setFormError("");
-      if (!houseNumber.trim() && !buildingName.trim()) {
-        setFormError("Add house / flat number or building name so the vendor can find the door.");
+      if (!houseNumber.trim() && !stateName.trim()) {
+        setFormError("Add house / flat number or state so the vendor can find the location.");
         return;
       }
       if (isStay) {
@@ -664,7 +664,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
             locating={gpsState === "detecting"}
             detected={gpsState === "detected"}
             houseNumber={houseNumber}
-            buildingName={buildingName}
+            stateName={stateName}
             address={address}
             error={formError}
             title={isTour ? "Where should we pick you up?" : "Where are you staying?"}
@@ -675,7 +675,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
             }}
             onDetect={() => void detectLocation()}
             onHouse={setHouseNumber}
-            onBuilding={setBuildingName}
+            onState={setStateName}
             onAddress={(value) => {
               setGpsState("idle");
               setAddress(value);
@@ -697,7 +697,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
             lat={customerLat}
             lng={customerLng}
             houseNumber={houseNumber}
-            buildingName={buildingName}
+            stateName={stateName}
             address={address}
             locating={customerLat == null}
             resolving={resolving}
@@ -706,7 +706,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
             onBack={() => setPhase("ask")}
             onConfirm={confirmMapLocation}
             onHouse={setHouseNumber}
-            onBuilding={setBuildingName}
+            onState={setStateName}
             onMoved={onMapMoved}
           />
         ) : null}
@@ -757,7 +757,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
           locating={gpsState === "detecting"}
           detected={gpsState === "detected"}
           houseNumber={houseNumber}
-          buildingName={buildingName}
+          stateName={stateName}
           address={isCab ? pickupAddress || address : address}
           error={formError}
           title={listing.categoryId === "jobs" ? "Your location" : "Where should the vendor come?"}
@@ -768,7 +768,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
           }}
           onDetect={() => void detectLocation()}
           onHouse={setHouseNumber}
-          onBuilding={setBuildingName}
+          onState={setStateName}
           onAddress={(value) => {
             setGpsState("idle");
             setAddress(value);
@@ -776,8 +776,8 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
           }}
           onContinue={() => {
             const value = address.trim() || pickupAddress.trim();
-            if (!houseNumber.trim() && !buildingName.trim()) {
-              setFormError("Add house / flat number or building name.");
+            if (!houseNumber.trim() && !stateName.trim()) {
+              setFormError("Add house / flat number or state.");
               return;
             }
             if (!value) {
@@ -797,7 +797,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
           lat={customerLat}
           lng={customerLng}
           houseNumber={houseNumber}
-          buildingName={buildingName}
+          stateName={stateName}
           address={isCab ? pickupAddress || address : address}
           locating={customerLat == null}
           resolving={resolving}
@@ -806,7 +806,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
           onBack={() => setPhase("ask")}
           onConfirm={confirmMapLocation}
           onHouse={setHouseNumber}
-          onBuilding={setBuildingName}
+          onState={setStateName}
           onMoved={onMapMoved}
         />
       ) : null}
@@ -826,9 +826,9 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
                 className={`${inputClass} mt-0 bg-white`}
               />
               <input
-                value={buildingName}
-                onChange={(e) => setBuildingName(e.target.value)}
-                placeholder="Building name"
+                value={stateName}
+                onChange={(e) => setStateName(e.target.value)}
+                placeholder="State"
                 className={`${inputClass} mt-0 bg-white`}
               />
             </div>
@@ -929,7 +929,7 @@ function LocationPopup({
   locating,
   detected,
   houseNumber,
-  buildingName,
+  stateName,
   address,
   error,
   title,
@@ -937,14 +937,14 @@ function LocationPopup({
   onClose,
   onDetect,
   onHouse,
-  onBuilding,
+  onState,
   onAddress,
   onContinue,
 }: {
   locating: boolean;
   detected: boolean;
   houseNumber: string;
-  buildingName: string;
+  stateName: string;
   address: string;
   error: string;
   title: string;
@@ -952,7 +952,7 @@ function LocationPopup({
   onClose: () => void;
   onDetect: () => void;
   onHouse: (value: string) => void;
-  onBuilding: (value: string) => void;
+  onState: (value: string) => void;
   onAddress: (value: string) => void;
   onContinue: () => void;
 }) {
@@ -1018,8 +1018,8 @@ function LocationPopup({
               <input value={houseNumber} onChange={(e) => onHouse(e.target.value)} placeholder="12A" className={`${stayInput} mt-0 bg-white`} />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[11px] font-medium text-[#7a6a52]">Building</span>
-              <input value={buildingName} onChange={(e) => onBuilding(e.target.value)} placeholder="Name" className={`${stayInput} mt-0 bg-white`} />
+              <span className="mb-1 block text-[11px] font-medium text-[#7a6a52]">State</span>
+              <input value={stateName} onChange={(e) => onState(e.target.value)} placeholder="State" className={`${stayInput} mt-0 bg-white`} />
             </label>
           </div>
           <label className="block">

@@ -388,7 +388,9 @@ export function CabSchedulesManager({
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <p className="font-semibold">{request.customer.fullName}</p>
-                        <p className="mt-0.5 text-sm text-[var(--ink-soft)]">{request.customer.phone}</p>
+                        {request.status === "ACCEPTED" && request.customer.phone ? (
+                          <p className="mt-0.5 text-sm text-[var(--ink-soft)]">{request.customer.phone}</p>
+                        ) : null}
                         <p className="mt-3 flex items-center gap-1.5 text-sm font-medium">
                           <span className="max-w-[40%] truncate">{request.schedule.fromPlace}</span>
                           <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" aria-hidden />

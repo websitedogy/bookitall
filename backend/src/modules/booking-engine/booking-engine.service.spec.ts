@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { BookingEngineService } from './booking-engine.service';
 import { BookingStatus, BookingType } from '../../common/enums/booking.enum';
-import { UserStatus } from '../../common/enums/user-role.enum';
+import { UserRole, UserStatus } from '../../common/enums/user-role.enum';
 
 function futureDay(offsetDays: number): string {
   const date = new Date(Date.now() + offsetDays * 86_400_000);
@@ -481,6 +481,80 @@ describe('BookingEngineService', () => {
       });
 
       expect(quoted.subtotal).toBe(1598);
+    });
+  });
+
+  describe('Vendor customer phone visibility', () => {
+    function makeBooking(status: BookingStatus) {
+      return {
+        id: 'booking-phone-1',
+        bookingNumber: 'BIA-20261212-TEST01',
+        type: BookingType.HOTEL,
+        status,
+        customerId: 'cust-1',
+        partnerId: 'partner-1',
+        assigneeId: null,
+        escalatedToAdmin: false,
+        vendorRespondBy: new Date(Date.now() + 300_000),
+        createdAt: new Date(),
+        details: {
+          customerName: 'N. Bargav',
+          customerPhone: '9966339695',
+          address: '13-1-120/8, Bhadrachalam',
+        },
+      };
+    }
+
+    it('hides customerPhone from vendor before booking is confirmed', async () => {
+      const { service, bookingsRepo } = createSubject();
+
+      for (const status of [BookingStatus.AWAITING_PAYMENT, BookingStatus.PENDING, BookingStatus.CANCELLED, BookingStatus.REFUNDED]) {
+        const row = makeBooking(status);
+        bookingsRepo.findOne.mockResolvedValueOnce(row);
+        const view = await service.getForUser(row.id, 'partner-1', UserRole.PARTNER);
+        expect(view.details?.customerPhone).toBeUndefined();
+        if (status === BookingStatus.PENDING) {
+          expect(view.details?.address).toBe('13-1-120/8, Bhadrachalam');
+        }
+      }
+
+      const pendingRow = makeBooking(BookingStatus.PENDING);
+      const qb = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getManyAndCount: jest.fn().mockResolvedValue([[pendingRow], 1]),
+      };
+      bookingsRepo.createQueryBuilder.mockReturnValueOnce(qb as never);
+      const list = await service.listForUser('partner-1', UserRole.PARTNER, 1, 20, 'orders');
+      expect(list.data[0]?.details?.customerPhone).toBeUndefined();
+      expect(list.data[0]?.details?.address).toBe('13-1-120/8, Bhadrachalam');
+    });
+
+    it('shows customerPhone to vendor after booking is confirmed, assigned, in progress, or completed', async () => {
+      const { service, bookingsRepo } = createSubject();
+
+      for (const status of [BookingStatus.CONFIRMED, BookingStatus.ASSIGNED, BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED]) {
+        const row = makeBooking(status);
+        bookingsRepo.findOne.mockResolvedValueOnce(row);
+        const view = await service.getForUser(row.id, 'partner-1', UserRole.PARTNER);
+        expect(view.details?.customerPhone).toBe('9966339695');
+      }
+    });
+
+    it('keeps customerPhone visible to customer and admin even while pending', async () => {
+      const { service, bookingsRepo } = createSubject();
+      const pending = makeBooking(BookingStatus.PENDING);
+
+      bookingsRepo.findOne.mockResolvedValueOnce(pending);
+      const customerView = await service.getForUser(pending.id, 'cust-1', UserRole.CUSTOMER);
+      expect(customerView.details?.customerPhone).toBe('9966339695');
+
+      bookingsRepo.findOne.mockResolvedValueOnce(pending);
+      const adminView = await service.getForUser(pending.id, 'admin-1', UserRole.SUPER_ADMIN);
+      expect(adminView.details?.customerPhone).toBe('9966339695');
     });
   });
 });

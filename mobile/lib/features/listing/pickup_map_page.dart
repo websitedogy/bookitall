@@ -14,14 +14,14 @@ class PickupResult {
     required this.lat,
     required this.lng,
     required this.house,
-    required this.building,
+    required this.stateName,
     required this.address,
   });
 
   final double lat;
   final double lng;
   final String house;
-  final String building;
+  final String stateName;
   final String address;
 }
 
@@ -31,14 +31,14 @@ class PickupMapPage extends StatefulWidget {
     required this.lat,
     required this.lng,
     this.house = '',
-    this.building = '',
+    this.stateName = '',
     this.address = '',
   });
 
   final double lat;
   final double lng;
   final String house;
-  final String building;
+  final String stateName;
   final String address;
 
   @override
@@ -48,7 +48,7 @@ class PickupMapPage extends StatefulWidget {
 class _PickupMapPageState extends State<PickupMapPage> {
   final _map = MapController();
   final _house = TextEditingController();
-  final _building = TextEditingController();
+  final _state = TextEditingController();
   late double _lat;
   late double _lng;
   late String _address;
@@ -62,7 +62,7 @@ class _PickupMapPageState extends State<PickupMapPage> {
     _lat = widget.lat;
     _lng = widget.lng;
     _house.text = widget.house;
-    _building.text = widget.building;
+    _state.text = widget.stateName;
     _address = widget.address;
     WidgetsBinding.instance.addPostFrameCallback((_) => _reverse(_lat, _lng));
   }
@@ -71,12 +71,12 @@ class _PickupMapPageState extends State<PickupMapPage> {
   void dispose() {
     _debounce?.cancel();
     _house.dispose();
-    _building.dispose();
+    _state.dispose();
     super.dispose();
   }
 
   String get _street {
-    final skip = {_house.text.trim().toLowerCase(), _building.text.trim().toLowerCase()}..remove('');
+    final skip = {_house.text.trim().toLowerCase(), _state.text.trim().toLowerCase()}..remove('');
     final parts = _address.split(',').map((p) => p.trim()).where((p) => p.isNotEmpty && !skip.contains(p.toLowerCase()));
     final next = parts.join(', ');
     return next.isEmpty ? _address : next;
@@ -92,11 +92,11 @@ class _PickupMapPageState extends State<PickupMapPage> {
       final pin = await Future.wait([_nominatim(lat, lng), _overpass(lat, lng)]);
       if (!mounted) return;
       final house = pin[0]['house'] ?? pin[1]['house'] ?? '';
-      final building = pin[0]['building'] ?? pin[1]['building'] ?? '';
-      final full = pin[0]['address'] ?? pin[1]['address'] ?? '';
+      final stateName = pin[0]['state'] ?? '';
+      final full = pin[0]['address'] ?? '';
       setState(() {
         if (house.isNotEmpty) _house.text = house;
-        if (building.isNotEmpty && building.toLowerCase() != 'yes') _building.text = building;
+        if (stateName.isNotEmpty) _state.text = stateName;
         if (full.isNotEmpty) _address = full;
         _resolving = false;
       });
@@ -134,21 +134,15 @@ class _PickupMapPageState extends State<PickupMapPage> {
     }
 
     final area = pick(['suburb', 'neighbourhood', 'city_district']);
-    final named = json['name'] is String ? (json['name'] as String).trim() : '';
-    final type = json['addresstype'] is String ? json['addresstype'] as String : '';
-    const areas = {'suburb', 'village', 'hamlet', 'town', 'city', 'neighbourhood', 'neighborhood', 'road', 'county'};
-    var building = pick(['amenity', 'shop', 'office', 'tourism', 'leisure', 'addr:housename']);
-    if (building.isEmpty && named.isNotEmpty && !areas.contains(type) && named.toLowerCase() != area.toLowerCase()) {
-      building = named;
-    }
+    final stateName = pick(['state']);
     return {
       'house': pick(['house_number', 'housenumber', 'addr:housenumber']),
-      'building': building,
+      'state': stateName,
       'address': [
         pick(['road', 'pedestrian']),
         if (area.isNotEmpty) area,
         pick(['city', 'town', 'village']),
-        pick(['state']),
+        stateName,
       ].where((p) => p.isNotEmpty).join(', '),
     };
   }
@@ -275,7 +269,7 @@ out tags center 20;''';
                 children: [
                   const Text('Select a pickup point', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Color(0xFF12241F))),
                   const SizedBox(height: 2),
-                  const Text('House and building come from your pin.', style: TextStyle(fontSize: 13, color: Color(0xFF8A8F8C))),
+                  const Text('House and state come from your pin.', style: TextStyle(fontSize: 13, color: Color(0xFF8A8F8C))),
                   const SizedBox(height: 12),
                   DecoratedBox(
                     decoration: BoxDecoration(
@@ -303,21 +297,21 @@ out tags center 20;''';
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('Building', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF5B6E68))),
+                                    const Text('State', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF5B6E68))),
                                     const SizedBox(height: 2),
-                                    Text(_resolving ? 'Finding…' : (_building.text.trim().isEmpty ? '—' : _building.text.trim()), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF12241F))),
+                                    Text(_resolving ? 'Finding…' : (_state.text.trim().isEmpty ? '—' : _state.text.trim()), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF12241F))),
                                   ],
                                 ),
                               ),
                             ],
                           ),
-                          if (!_resolving && (_house.text.trim().isEmpty || _building.text.trim().isEmpty)) ...[
+                          if (!_resolving && (_house.text.trim().isEmpty || _state.text.trim().isEmpty)) ...[
                             const SizedBox(height: 8),
                             Row(
                               children: [
                                 if (_house.text.trim().isEmpty) Expanded(child: TextField(controller: _house, onChanged: (_) => setState(() {}), decoration: _fieldDec('House / flat', ''))),
-                                if (_house.text.trim().isEmpty && _building.text.trim().isEmpty) const SizedBox(width: 8),
-                                if (_building.text.trim().isEmpty) Expanded(child: TextField(controller: _building, onChanged: (_) => setState(() {}), decoration: _fieldDec('Building name', ''))),
+                                if (_house.text.trim().isEmpty && _state.text.trim().isEmpty) const SizedBox(width: 8),
+                                if (_state.text.trim().isEmpty) Expanded(child: TextField(controller: _state, onChanged: (_) => setState(() {}), decoration: _fieldDec('State', ''))),
                               ],
                             ),
                           ],
@@ -339,15 +333,15 @@ out tags center 20;''';
                   const SizedBox(height: 14),
                   FilledButton(
                     onPressed: () {
-                      if (_house.text.trim().isEmpty && _building.text.trim().isEmpty) {
-                        setState(() => _error = 'Add house / flat number or building name so the vendor can find the door.');
+                      if (_house.text.trim().isEmpty && _state.text.trim().isEmpty) {
+                        setState(() => _error = 'Add house / flat number or state so the vendor can find the location.');
                         return;
                       }
                       Navigator.of(context).pop(PickupResult(
                         lat: _lat,
                         lng: _lng,
                         house: _house.text.trim(),
-                        building: _building.text.trim(),
+                        stateName: _state.text.trim(),
                         address: _address,
                       ));
                     },

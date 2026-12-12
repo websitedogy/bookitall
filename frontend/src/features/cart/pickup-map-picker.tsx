@@ -9,7 +9,7 @@ type Props = {
   lat: number | null;
   lng: number | null;
   houseNumber: string;
-  buildingName: string;
+  stateName: string;
   address: string;
   locating: boolean;
   resolving: boolean;
@@ -18,12 +18,12 @@ type Props = {
   onBack: () => void;
   onConfirm: () => void;
   onHouse: (value: string) => void;
-  onBuilding: (value: string) => void;
+  onState: (value: string) => void;
   onMoved: (lat: number, lng: number) => void;
 };
 
-function streetLine(houseNumber: string, buildingName: string, address: string) {
-  const skip = [houseNumber, buildingName].map((v) => v.trim().toLowerCase()).filter(Boolean);
+function streetLine(houseNumber: string, stateName: string, address: string) {
+  const skip = [houseNumber, stateName].map((v) => v.trim().toLowerCase()).filter(Boolean);
   const parts = address
     .split(",")
     .map((part) => part.trim())
@@ -35,7 +35,7 @@ export function PickupMapPicker({
   lat,
   lng,
   houseNumber,
-  buildingName,
+  stateName,
   address,
   locating,
   resolving,
@@ -44,7 +44,7 @@ export function PickupMapPicker({
   onBack,
   onConfirm,
   onHouse,
-  onBuilding,
+  onState,
   onMoved,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -148,7 +148,7 @@ export function PickupMapPicker({
 
       <div className="rounded-t-[28px] bg-white px-5 pb-[max(1.1rem,env(safe-area-inset-bottom))] pt-5 shadow-[0_-16px_40px_-24px_rgba(7,22,20,0.35)]">
         <h2 className="text-[20px] font-semibold tracking-tight text-[#12241f]">{title}</h2>
-        <p className="mt-0.5 text-[13px] text-[#8a8f8c]">House and building come from your pin.</p>
+        <p className="mt-0.5 text-[13px] text-[#8a8f8c]">House and state come from your pin.</p>
         <div className="mt-3 space-y-2 rounded-2xl border border-[#1b8a4a] px-3 py-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -158,24 +158,24 @@ export function PickupMapPicker({
               </p>
             </div>
             <div>
-              <p className="text-[11px] font-medium text-[#5b6e68]">Building</p>
+              <p className="text-[11px] font-medium text-[#5b6e68]">State</p>
               <p className="mt-0.5 text-[15px] font-semibold text-[#12241f]">
-                {locating || resolving ? "Finding…" : buildingName.trim() || "—"}
+                {locating || resolving ? "Finding…" : stateName.trim() || "—"}
               </p>
             </div>
           </div>
-          {!locating && !resolving && (!houseNumber.trim() || !buildingName.trim()) ? (
+          {!locating && !resolving && (!houseNumber.trim() || !stateName.trim()) ? (
             <div className="grid grid-cols-2 gap-2 pt-1">
               {!houseNumber.trim() ? (
                 <input value={houseNumber} onChange={(e) => onHouse(e.target.value)} placeholder="House / flat" className={mapInput} />
               ) : null}
-              {!buildingName.trim() ? (
-                <input value={buildingName} onChange={(e) => onBuilding(e.target.value)} placeholder="Building name" className={mapInput} />
+              {!stateName.trim() ? (
+                <input value={stateName} onChange={(e) => onState(e.target.value)} placeholder="State" className={mapInput} />
               ) : null}
             </div>
           ) : null}
           <p className="truncate px-0.5 text-[13px] text-[#3d4f4a]">
-            {locating ? "Finding your exact location…" : resolving ? "Updating area…" : streetLine(houseNumber, buildingName, address)}
+            {locating ? "Finding your exact location…" : resolving ? "Updating area…" : streetLine(houseNumber, stateName, address)}
           </p>
         </div>
         {error ? <p className="mt-2 text-sm text-[var(--error)]">{error}</p> : null}
