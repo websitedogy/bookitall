@@ -346,7 +346,7 @@ class _HomePageState extends State<HomePage> {
                 crossAxisCount: MediaQuery.sizeOf(context).width >= 900 ? 6 : 4,
                 mainAxisSpacing: 18,
                 crossAxisSpacing: 8,
-                childAspectRatio: 0.78,
+                childAspectRatio: 0.65,
               ),
               itemBuilder: (context, index) {
                 final service = items[index];
@@ -360,9 +360,9 @@ class _HomePageState extends State<HomePage> {
                       Text(
                         service.name,
                         textAlign: TextAlign.center,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.15),
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.15),
                       ),
                     ],
                   ),

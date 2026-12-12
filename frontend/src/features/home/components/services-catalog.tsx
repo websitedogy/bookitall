@@ -61,7 +61,7 @@ export function ServicesCatalog({
                   priority={index < 4}
                   className="h-14 w-14 shrink-0 object-contain"
                 />
-                <span className="text-[13px] font-semibold leading-tight tracking-[-0.01em] text-[var(--text)]">
+                <span className="text-[15px] font-semibold leading-tight tracking-[-0.01em] text-[var(--text)]">
                   {service.name}
                 </span>
               </Link>
