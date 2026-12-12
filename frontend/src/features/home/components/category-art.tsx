@@ -9,12 +9,12 @@ const SERVICE_ART: Record<string, string> = {
   plumber: "/services/home/plumber.png",
   ac: "/services/home/ac.png",
   cleaning: "/services/home/cleaning.png",
-  beautician: "/services/home/beauty.png",
+  beautician: "/services/home/beauty.png?v=2",
   painting: "/services/home/painting.png",
   carpenter: "/services/home/carpenter.png",
   appliance: "/services/home/appliance.png",
-  "public-transport": "/services/home/cabs.png",
-  "goods-transport": "/services/home/goods-transport.png",
+  "public-transport": "/services/home/cabs.png?v=2",
+  "goods-transport": "/services/home/goods-transport.png?v=2",
   "packers-movers": "/categories/movers.png?v=5",
 };
 

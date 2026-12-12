@@ -39,7 +39,9 @@ export function ServiceGrid({
       >
         {items.map((service, index) => {
           const serviceArt = serviceArtSrc(service.id);
-          const hasBakedLabel = Boolean(serviceArt?.startsWith("/services/home/"));
+          const cropBakedLabel =
+            Boolean(serviceArt?.startsWith("/services/home/")) &&
+            !["beautician", "public-transport", "goods-transport"].includes(service.id);
           return (
             <li key={service.id} className="min-w-0">
               <Link
@@ -55,12 +57,7 @@ export function ServiceGrid({
               >
                 {serviceArt ? (
                   <>
-                    <span
-                      className={cn(
-                        "mx-auto block w-[55%] overflow-hidden rounded-2xl md:w-[50%]",
-                        hasBakedLabel ? "aspect-[100/73]" : "aspect-square",
-                      )}
-                    >
+                    <span className="mx-auto block aspect-[100/73] w-[55%] overflow-hidden rounded-2xl md:w-[50%]">
                       <Image
                         src={serviceArt}
                         alt=""
@@ -71,11 +68,11 @@ export function ServiceGrid({
                         draggable={false}
                         className={cn(
                           "h-full w-full",
-                          hasBakedLabel ? "object-cover object-top" : "object-contain",
+                          cropBakedLabel ? "object-cover object-top" : "object-contain object-bottom",
                         )}
                       />
                     </span>
-                    <span className="mt-1.5 flex min-h-8 w-full items-center justify-center rounded-full bg-[#f2f6fc] px-1.5 py-1 text-center text-[15px] font-bold leading-tight text-[#102b4c] sm:text-[16px] md:mx-auto md:min-h-10 md:w-[82%] md:text-[17px]">
+                    <span className="mt-1.5 block w-full bg-transparent px-1 text-center text-[15px] font-bold leading-tight text-[#102b4c] sm:text-[16px] md:text-[17px]">
                       {service.name}
                     </span>
                   </>
@@ -89,7 +86,7 @@ export function ServiceGrid({
                         className="h-full w-full scale-[1.35] object-contain transition-transform duration-300 group-hover:scale-[1.42]"
                       />
                     </span>
-                    <span className="mt-2 flex min-h-9 w-full items-center justify-center rounded-full bg-[#f2f6fc] px-2 text-[15px] font-bold leading-tight text-[#102b4c] sm:text-[16px] md:min-h-10 md:text-[18px]">
+                    <span className="mt-2 block w-full bg-transparent px-1 text-center text-[15px] font-bold leading-tight text-[#102b4c] sm:text-[16px] md:text-[18px]">
                       {service.name}
                     </span>
                   </>
