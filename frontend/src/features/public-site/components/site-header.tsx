@@ -44,7 +44,7 @@ export function SiteHeader() {
             <LiveLocation homePage mobileCompact={!isHomePage} />
           </div>
         </div>
-        <div className="-mx-4 flex items-center gap-2 bg-white px-4 pb-2.5">
+        <div className="-mx-4 flex items-center gap-2 bg-white px-4 py-3">
           <HeaderSearch inputId="header-search-mobile" homePage />
           <Link
             href="/saved"
