@@ -216,7 +216,7 @@ export const CATEGORY_SEO: Record<string, CategorySeo> = {
     description: "Book verified personal drivers for your own car in Hyderabad. Compare experience, ratings, reviews and prices before booking.",
     h1: "Drivers in Hyderabad",
     serviceType: "Driver booking",
-    faq: [
+    faqs: [
       {
         question: "How do I book a driver without a cab?",
         answer: "Choose a verified driver, check their experience, rating, reviews and tariff, then confirm your booking. Their phone number is shared once confirmed.",

@@ -62,9 +62,25 @@ export function DriverRegistrationForm() {
   const [savedName, setSavedName] = useState("");
 
   useEffect(() => {
-    if (user?.fullName && !driverName) setDriverName(user.fullName);
-    if (user?.phone && !mobileNumber) setMobileNumber(user.phone.replace(/\D/g, "").slice(-10));
-  }, [driverName, mobileNumber, setDriverName, setMobileNumber, user?.fullName, user?.phone]);
+    if (!user) return;
+    setDriverName((current) => current || user.fullName || "");
+    setMobileNumber((current) => current || (user.phone || "").replace(/\D/g, "").slice(-10));
+  }, [setDriverName, setMobileNumber, user]);
+
+  if (!user || !token) {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Sign in to register as a Driver</h1>
+        <p className="mt-2 text-sm text-slate-500">Create your driver profile, set your tariff, and get booking alerts.</p>
+        <Link
+          href="/login?next=%2Fvendors%2Fservices%2Fdrivers"
+          className="mt-6 inline-flex h-11 items-center justify-center rounded-full bg-[var(--primary)] px-6 text-sm font-semibold text-white"
+        >
+          Sign in to continue
+        </Link>
+      </div>
+    );
+  }
 
   function toggleVehicle(kind: string) {
     setSelectedVehicles(
