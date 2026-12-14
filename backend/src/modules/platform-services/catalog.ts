@@ -20,6 +20,7 @@ export const PLATFORM_SERVICE_CATALOG: ServiceSeed[] = [
   { slug: 'carpenter', name: 'Carpenter', icon: '/categories/carpenter.webp' },
   { slug: 'appliance', name: 'Appliance', icon: '/categories/appliance.webp' },
   { slug: 'public-transport', name: 'Cabs', icon: '/categories/cabs.webp' },
+  { slug: 'drivers', name: 'Drivers', icon: '/categories/drivers.png' },
   { slug: 'goods-transport', name: 'Goods Transport', icon: '/categories/goods-transport.svg' },
   { slug: 'packers-movers', name: 'Packers & Movers', icon: '/categories/packers-movers.svg' },
   { slug: 'cloud-kitchen', name: 'Local Market', icon: '/categories/cloud-kitchen.svg' },

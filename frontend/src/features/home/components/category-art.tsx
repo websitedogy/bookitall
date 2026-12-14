@@ -14,6 +14,7 @@ const SERVICE_ART: Record<string, string> = {
   carpenter: "/services/home/carpenter.png",
   appliance: "/services/home/appliance.png",
   "public-transport": "/services/home/cabs-icon.png",
+  drivers: "/services/home/drivers.png",
   "goods-transport": "/services/home/goods-transport-icon.png",
   "packers-movers": "/categories/movers.png",
 };

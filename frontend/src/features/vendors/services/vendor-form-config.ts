@@ -208,6 +208,12 @@ export const VENDOR_FORMS: Record<string, VendorFormConfig> = {
     subtitle: "",
     sections: [],
   },
+  drivers: {
+    id: "drivers",
+    title: "Drivers",
+    subtitle: "",
+    sections: [],
+  },
   "goods-transport": {
     id: "goods-transport",
     title: "Goods Transport",

@@ -89,6 +89,15 @@ export function ServiceCategoryScreen({
               : "cabs"
         }
         serviceContent={serviceContent}
+        extraTab={
+          serviceId === "public-transport"
+            ? {
+                id: "drivers",
+                label: "Drivers only",
+                content: <NearbyProfessionals category="drivers" />,
+              }
+            : undefined
+        }
         scheduleContent={
           serviceId === "public-transport" ? (
             <ScheduledCabTrips embedded />

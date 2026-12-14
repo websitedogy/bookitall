@@ -102,6 +102,15 @@ export const HOME_VERTICALS: HomeVertical[] = [
     description: "Book listed autos, share cabs and intercity buses across Hyderabad.",
   },
   {
+    id: "drivers",
+    path: "drivers",
+    href: publicBrowsePath("drivers"),
+    category: "Drivers",
+    kicker: "Hire a Driver",
+    title: "Verified drivers for your car",
+    description: "Book experienced personal drivers by hour, day, or outstation trip across Hyderabad.",
+  },
+  {
     id: "goods-transport",
     path: "goods-transport",
     href: publicBrowsePath("goods-transport"),

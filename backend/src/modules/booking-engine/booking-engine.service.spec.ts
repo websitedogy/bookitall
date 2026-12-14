@@ -556,5 +556,33 @@ describe('BookingEngineService', () => {
       const adminView = await service.getForUser(pending.id, 'admin-1', UserRole.SUPER_ADMIN);
       expect(adminView.details?.customerPhone).toBe('9966339695');
     });
+
+    it('hides driverPhone from customer until driver booking is confirmed', async () => {
+      const { service, bookingsRepo } = createSubject();
+      const makeDriverBooking = (status: BookingStatus) => ({
+        ...makeBooking(status),
+        id: 'booking-driver-1',
+        type: BookingType.HOME_SERVICE,
+        details: {
+          listingCategory: 'drivers',
+          customerName: 'N. Bargav',
+          customerPhone: '9966339695',
+          driverPhone: '9123456780',
+          address: '13-1-120/8, Bhadrachalam',
+        },
+      });
+
+      for (const status of [BookingStatus.AWAITING_PAYMENT, BookingStatus.PENDING, BookingStatus.CANCELLED, BookingStatus.REFUNDED]) {
+        bookingsRepo.findOne.mockResolvedValueOnce(makeDriverBooking(status));
+        const view = await service.getForUser('booking-driver-1', 'cust-1', UserRole.CUSTOMER);
+        expect(view.details?.driverPhone).toBeUndefined();
+      }
+
+      for (const status of [BookingStatus.CONFIRMED, BookingStatus.ASSIGNED, BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED]) {
+        bookingsRepo.findOne.mockResolvedValueOnce(makeDriverBooking(status));
+        const view = await service.getForUser('booking-driver-1', 'cust-1', UserRole.CUSTOMER);
+        expect(view.details?.driverPhone).toBe('9123456780');
+      }
+    });
   });
 });

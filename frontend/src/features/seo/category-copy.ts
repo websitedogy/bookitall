@@ -209,6 +209,20 @@ export const CATEGORY_SEO: Record<string, CategorySeo> = {
       },
     ],
   },
+  drivers: {
+    id: "drivers",
+    path: publicBrowsePath("drivers"),
+    title: "Hire Drivers in Hyderabad | Personal & Outstation Drivers | Book It All",
+    description: "Book verified personal drivers for your own car in Hyderabad. Compare experience, ratings, reviews and prices before booking.",
+    h1: "Drivers in Hyderabad",
+    serviceType: "Driver booking",
+    faq: [
+      {
+        question: "How do I book a driver without a cab?",
+        answer: "Choose a verified driver, check their experience, rating, reviews and tariff, then confirm your booking. Their phone number is shared once confirmed.",
+      },
+    ],
+  },
   "goods-transport": {
     id: "goods-transport",
     path: publicBrowsePath("goods-transport"),

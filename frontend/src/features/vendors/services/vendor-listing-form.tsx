@@ -6,6 +6,7 @@ import { BeauticianRegistrationForm } from "./beautician-registration-form";
 import { CabRegistrationForm } from "./cab-registration-form";
 import { CarpenterRegistrationForm } from "./carpenter-registration-form";
 import { CleaningRegistrationForm } from "./cleaning-registration-form";
+import { DriverRegistrationForm } from "./driver-registration-form";
 import { ElectricianRegistrationForm } from "./electrician-registration-form";
 import { StayVendorPage } from "./stay-vendor-page";
 import { ListingWizard } from "./listing-wizard";
@@ -45,6 +46,8 @@ export function VendorListingForm({ config, selectedType }: { config: VendorForm
       <ToursRegistrationForm />
     ) : config.id === "public-transport" ? (
       <PublicTransportPage selectedType={selectedType} />
+    ) : config.id === "drivers" ? (
+      <DriverRegistrationForm />
     ) : config.id === "goods-transport" ? (
       <GoodsTransportPage selectedType={selectedType} />
     ) : config.id === "packers-movers" ? (

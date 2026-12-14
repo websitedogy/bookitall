@@ -9,6 +9,7 @@ export const SERVICE_FOLDERS: Record<string, string> = {
   appliance: "appliance",
   jobs: "jobs",
   "public-transport": "public-transport",
+  drivers: "drivers",
   "goods-transport": "goods-transport",
   "packers-movers": "packers-movers",
   "cloud-kitchen": "cloud-kitchen",

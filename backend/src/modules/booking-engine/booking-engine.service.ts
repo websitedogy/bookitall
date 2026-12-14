@@ -544,7 +544,8 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     const showCode = !asVendor && booking.customerId === userId && !isPanelRole(role);
     const showAddress = this.maySeeCustomerAddress(booking, userId, role, asVendor);
     const showPhone = this.maySeeCustomerPhone(booking, userId, role, asVendor);
-    if (showAddress && showPhone) {
+    const showDriverPhone = this.maySeeDriverPhone(booking, userId, role, asVendor);
+    if (showAddress && showPhone && showDriverPhone) {
       return showCode ? booking : this.hideCode(booking);
     }
     const details = { ...(booking.details ?? {}) };
@@ -556,6 +557,9 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     }
     if (!showPhone) {
       delete details.customerPhone;
+    }
+    if (!showDriverPhone) {
+      delete details.driverPhone;
     }
     const view = Object.assign(Object.create(Object.getPrototypeOf(booking)) as Booking, booking, { details });
     return showCode ? view : this.hideCode(view);
@@ -625,6 +629,13 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (!asVendor && booking.customerId === userId) return true;
     const isVendor = booking.partnerId === userId || booking.assigneeId === userId;
     if (!isVendor) return true;
+    return this.isConfirmedOrBeyond(booking.status);
+  }
+
+  private maySeeDriverPhone(booking: Booking, userId: string, role: string, asVendor = false) {
+    if (isPanelRole(role)) return true;
+    if (asVendor || booking.partnerId === userId || booking.assigneeId === userId) return true;
+    if (booking.details?.listingCategory !== 'drivers' && booking.details?.category !== 'drivers') return true;
     return this.isConfirmedOrBeyond(booking.status);
   }
 
@@ -1376,6 +1387,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       listingCategory: listing.category,
       listingImage: listing.photoUrls?.[0] ?? null,
       vendorName: listing.fields?.listedBy || listing.title,
+      ...(listing.category === 'drivers' ? { driverPhone: listing.mobileNumber || undefined } : {}),
     };
   }
 

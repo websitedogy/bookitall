@@ -94,6 +94,9 @@ export function detailTabNames(categoryId: string): Record<DetailTabId, string> 
   if (categoryId === "cabs" || categoryId === "public-transport" || categoryId === "goods-transport") {
     return withDestinations({ location: "Area", basics: "Vehicle", prices: "Fares", extra: "Extra" });
   }
+  if (categoryId === "drivers") {
+    return withDestinations({ location: "Area", basics: "Driver Profile", prices: "Tariff", extra: "Extra" });
+  }
   if (categoryId === "packers-movers") {
     return withDestinations({ location: "Area", basics: "Move", prices: "Charges", extra: "Extra" });
   }

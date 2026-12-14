@@ -19,6 +19,7 @@ export { BANNERS } from "./banners";
 function art(id: string) {
   if (id === "hotels" || id === "tours" || id === "cabs") return `/banners/${id}.webp`;
   if (id === "public-transport") return "/categories/cabs.webp?v=5";
+  if (id === "drivers") return "/categories/drivers.png";
   if (id === "goods-transport" || id === "packers-movers" || id === "cloud-kitchen") {
     return `/categories/${id}.svg`;
   }
@@ -147,6 +148,14 @@ export const SERVICES: ServiceItem[] = [
     href: "/public-transport/hyderabad",
     image: art("public-transport"),
     features: ["City auto & share", "Intercity buses", "Airport drops", "Seat booking"],
+    listings: [],
+  },
+  {
+    id: "drivers",
+    name: "Drivers",
+    href: "/drivers/hyderabad",
+    image: art("drivers"),
+    features: ["Your own car", "Manual & automatic", "Hourly & daily", "Outstation trips"],
     listings: [],
   },
   {

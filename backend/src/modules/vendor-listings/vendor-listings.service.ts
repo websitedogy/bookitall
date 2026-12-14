@@ -24,6 +24,7 @@ import { HotelRoomType } from '../hotels/entities/hotel-room-type.entity';
 import { Tour } from '../tours/entities/tour.entity';
 import { HomeService } from '../home-services/entities/home-service.entity';
 import { Vehicle } from '../cabs/entities/vehicle.entity';
+import { BookingReview } from '../booking-engine/entities/booking-review.entity';
 import { parseMaxGuestsValue, parseRoomRates } from '../hotels/room-rates.util';
 import { slugify } from '../../common/utils/slugify';
 
@@ -40,6 +41,7 @@ const FORMS: Record<string, { required: string[]; titleField: string; partnerTyp
   jobs: { required: ['companyName', 'mobileNumber', 'industry', 'location', 'jobTitle', 'department', 'jobType', 'experienceRequired', 'qualification', 'numberOfVacancies', 'salaryRange', 'workLocation', 'workMode', 'shift', 'jobDescription', 'responsibilities', 'requiredSkills', 'lastDateToApply', 'howToApply', 'applicationEmail'], titleField: 'companyName', partnerType: PartnerType.HOME_SERVICE },
   tours: { required: ['shopName', 'mobileNumber', 'packageName', 'destinations', 'price', 'priceUnit'], titleField: 'shopName', partnerType: PartnerType.TOUR },
   'public-transport': { required: ['vehicleType', 'vehicleNumber', 'vehicleMake', 'vehicleModel', 'manufacturingYear', 'seats', 'driverName', 'mobileNumber', 'dateOfBirth', 'address', 'drivingLicenceNumber', 'serviceType', 'price'], titleField: 'driverName', partnerType: PartnerType.HOME_SERVICE },
+  drivers: { required: ['driverName', 'mobileNumber', 'experienceYears', 'vehicleTypes', 'transmission', 'serviceType', 'location', 'price', 'priceUnit'], titleField: 'driverName', partnerType: PartnerType.HOME_SERVICE },
   'goods-transport': { required: ['vehicleType', 'vehicleNumber', 'vehicleMake', 'vehicleModel', 'manufacturingYear', 'loadCapacity', 'driverName', 'mobileNumber', 'address', 'drivingLicenceNumber', 'price'], titleField: 'driverName', partnerType: PartnerType.HOME_SERVICE },
   'packers-movers': { required: ['companyName', 'ownerName', 'mobileNumber', 'address', 'serviceType'], titleField: 'companyName', partnerType: PartnerType.HOME_SERVICE },
   'cloud-kitchen': { required: ['kitchenName', 'ownerName', 'mobileNumber', 'location', 'cuisineType', 'price', 'priceUnit'], titleField: 'kitchenName', partnerType: PartnerType.HOME_SERVICE },
@@ -56,6 +58,7 @@ const HOME_CATEGORY: Record<string, string> = {
   painting: 'Painting',
   appliance: 'Appliance',
   'public-transport': 'Public Transport',
+  drivers: 'Drivers',
   'goods-transport': 'Goods Transport',
   'packers-movers': 'Packers & Movers',
   'cloud-kitchen': 'Cloud Kitchen',
@@ -78,6 +81,7 @@ const LABELS: Record<string, string> = {
   carpenter: 'Carpenter',
   appliance: 'Appliance',
   'public-transport': 'Public Transport',
+  drivers: 'Drivers',
   'goods-transport': 'Goods Transport',
   'packers-movers': 'Packers & Movers',
   'cloud-kitchen': 'Cloud Kitchen',
@@ -86,6 +90,9 @@ const LABELS: Record<string, string> = {
 
 const FIELD_LABELS: Record<string, string> = {
   businessName: 'Consultancy / business name',
+  transmission: 'Transmission',
+  languages: 'Languages known',
+  tripType: 'Trip preference',
   operatorName: 'Operator / service name',
   companyName: 'Company name',
   manufacturingYear: 'Manufacturing year',
@@ -268,7 +275,7 @@ const SEARCH_NAME_FIELDS = [
   'serviceName',
 ];
 
-const SEARCH_PLACE_FIELDS = ['location', 'city', 'area', 'state', 'address', 'street', 'destinations', 'serviceType', 'vehicleType'];
+const SEARCH_PLACE_FIELDS = ['location', 'city', 'area', 'state', 'address', 'street', 'destinations', 'serviceType', 'vehicleType', 'vehicleTypes', 'transmission'];
 
 const SEARCH_TEXT_FIELDS = [...SEARCH_NAME_FIELDS, ...SEARCH_PLACE_FIELDS];
 
@@ -525,7 +532,8 @@ export class VendorListingsService {
       matched.push({ row, distanceKm });
     }
     matched.sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
-    return matched.map((item) => this.toPost(item.row, item.distanceKm));
+    const reviewStats = await this.reviewStatsForListings(matched.map((item) => item.row.id));
+    return matched.map((item) => this.toPost(item.row, item.distanceKm, false, reviewStats.get(item.row.id)));
   }
 
   async listMine(userId: string, category?: string, lat?: number, lng?: number) {
@@ -667,7 +675,12 @@ export class VendorListingsService {
     if (!isOwner && !isAdmin && !(await this.platformServices.isEnabled(row.category))) {
       throw new NotFoundException('Listing not found');
     }
-    return { ...this.toDetail(row, hold), fields: isOwner ? row.fields : undefined, isOwner };
+    const reviewStats = (await this.reviewStatsForListings([row.id])).get(row.id);
+    return {
+      ...this.toDetail(row, hold, { includePhone: isOwner || isAdmin, reviewStats }),
+      fields: isOwner ? row.fields : undefined,
+      isOwner,
+    };
   }
 
   async listAdmin(status?: string, category?: string, owner?: string) {
@@ -1098,7 +1111,37 @@ export class VendorListingsService {
     return row.catalogId;
   }
 
-  private toPost(row: VendorListing, distanceKm: number | null = null, hold = false) {
+  private async reviewStatsForListings(ids: string[]): Promise<Map<string, { rating: number; reviewCount: number }>> {
+    const out = new Map<string, { rating: number; reviewCount: number }>();
+    if (!ids.length) return out;
+    try {
+      const rows = await this.dataSource
+        .getRepository(BookingReview)
+        .createQueryBuilder('review')
+        .select('review.listingId', 'listingId')
+        .addSelect('AVG(review.rating)', 'avg')
+        .addSelect('COUNT(review.id)', 'cnt')
+        .where('review.listingId IN (:...ids)', { ids })
+        .groupBy('review.listingId')
+        .getRawMany<{ listingId: string; avg: string; cnt: string }>();
+      for (const row of rows) {
+        if (!row.listingId) continue;
+        const reviewCount = Number(row.cnt) || 0;
+        const rating = reviewCount > 0 ? Number(Number(row.avg).toFixed(1)) : 0;
+        out.set(row.listingId, { rating, reviewCount });
+      }
+    } catch {
+      // Leave stats empty if review table/repo is unavailable.
+    }
+    return out;
+  }
+
+  private toPost(
+    row: VendorListing,
+    distanceKm: number | null = null,
+    hold = false,
+    reviewStats?: { rating: number; reviewCount: number },
+  ) {
     const fields = row.fields ?? {};
     let scheduleVehicleIds: string[] = [];
     if (fields.scheduleVehicleIds) {
@@ -1146,8 +1189,13 @@ export class VendorListingsService {
       bookable: !hold && row.status === ListingStatus.ACCEPTED && (this.numericPrice(row) ?? 0) > 0,
       eyebrow: this.eyebrow(row, distanceKm),
       vehicleType: fields.vehicleType || '',
+      vehicleTypes: fields.vehicleTypes || '',
+      transmission: fields.transmission || '',
+      experienceYears: fields.experienceYears || '',
       serviceType: fields.serviceType || '',
       loadCapacity: fields.loadCapacity || '',
+      rating: reviewStats?.rating ?? 0,
+      reviewCount: reviewStats?.reviewCount ?? 0,
       stayKind:
         String(fields.stayKind || '').toLowerCase() === 'homestay' || String(fields.hotelType || '').toLowerCase() === 'homestay'
           ? 'homestay'
@@ -1401,8 +1449,13 @@ export class VendorListingsService {
     };
   }
 
-  private toDetail(row: VendorListing, hold = false) {
+  private toDetail(
+    row: VendorListing,
+    hold = false,
+    options?: { includePhone?: boolean; reviewStats?: { rating: number; reviewCount: number } },
+  ) {
     const fields = row.fields ?? {};
+    const hideDriverPhone = row.category === 'drivers' && !(options?.includePhone ?? false);
     const hidden = new Set([
       'listedBy',
       'latitude',
@@ -1415,6 +1468,7 @@ export class VendorListingsService {
       'pucDocument',
       'permitDocument',
       'serviceLocations',
+      ...(hideDriverPhone ? ['mobileNumber', 'driverMobile', 'idDocument'] : []),
     ]);
     const details = Object.entries(fields)
       .filter(([key, value]) => value && !hidden.has(key) && this.showField(row.category, key, fields))
@@ -1424,8 +1478,8 @@ export class VendorListingsService {
         value,
       }));
     return {
-      ...this.toPost(row, null, hold),
-      mobileNumber: row.mobileNumber,
+      ...this.toPost(row, null, hold, options?.reviewStats),
+      mobileNumber: hideDriverPhone ? null : row.mobileNumber,
       photoUrls: row.photoUrls ?? [],
       details,
       description: fields.description || '',

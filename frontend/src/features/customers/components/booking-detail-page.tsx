@@ -209,6 +209,19 @@ export function BookingDetailPage({ id }: { id: string }) {
               <Row label="Driver phone" value={booking.assignedDriver.phone} />
             </>
           ) : null}
+          {!isVendorView &&
+          (booking.details?.listingCategory === "drivers" || booking.details?.category === "drivers") ? (
+            <>
+              {booking.details?.listingTitle ? (
+                <Row label="Driver" value={String(booking.details.listingTitle)} />
+              ) : null}
+              {booking.details?.driverPhone ? (
+                <Row label="Driver phone" value={String(booking.details.driverPhone)} />
+              ) : booking.status === "PENDING" || booking.status === "AWAITING_PAYMENT" ? (
+                <Row label="Driver phone" value="Visible once driver accepts" />
+              ) : null}
+            </>
+          ) : null}
           {booking.details?.distanceKm != null ? <Row label="Estimated distance" value={`${booking.details.distanceKm} km`} /> : null}
           {booking.details?.fareKind === "estimated" ? <Row label="Fare" value="Estimated" /> : null}
           {!isVendorView && booking.details?.vendorName ? <Row label="Vendor" value={String(booking.details.vendorName)} /> : null}
@@ -294,9 +307,19 @@ export function BookingDetailPage({ id }: { id: string }) {
           booking.type === "CAB" &&
           booking.details?.specialScheduleType === "cabs" &&
           booking.details?.specialScheduleId ? (
-            <SpecialCabReview
+            <DriverReviewPanel
               bookingId={booking.id}
-              scheduleId={String(booking.details.specialScheduleId)}
+              reviewsUrl={`/bookings/special-schedule/${String(booking.details.specialScheduleId)}/reviews`}
+              token={token}
+            />
+          ) : null}
+        {!isVendorView &&
+          booking.status === "COMPLETED" &&
+          (booking.details?.listingCategory === "drivers" || booking.details?.category === "drivers") &&
+          booking.details?.listingId ? (
+            <DriverReviewPanel
+              bookingId={booking.id}
+              reviewsUrl={`/bookings/listing/${String(booking.details.listingId)}/reviews`}
               token={token}
             />
           ) : null}
@@ -315,13 +338,13 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 
-function SpecialCabReview({
+function DriverReviewPanel({
   bookingId,
-  scheduleId,
+  reviewsUrl,
   token,
 }: {
   bookingId: string;
-  scheduleId: string;
+  reviewsUrl: string;
   token: string;
 }) {
   const [reviews, setReviews] = useState<Array<{
@@ -342,7 +365,7 @@ function SpecialCabReview({
     const result = await api<{
       reviews: typeof reviews;
       averageRating: number;
-    }>(`/bookings/special-schedule/${scheduleId}/reviews`, { token });
+    }>(reviewsUrl, { token });
     setReviews(result.data?.reviews ?? []);
     setAverage(result.data?.averageRating ?? 0);
   }
@@ -350,7 +373,7 @@ function SpecialCabReview({
   useEffect(() => {
     let active = true;
     api<{ reviews: typeof reviews; averageRating: number }>(
-      `/bookings/special-schedule/${scheduleId}/reviews`,
+      reviewsUrl,
       { token },
     ).then((result) => {
       if (active) {
@@ -359,7 +382,7 @@ function SpecialCabReview({
       }
     }).catch(() => {});
     return () => { active = false; };
-  }, [scheduleId, token]);
+  }, [reviewsUrl, token]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

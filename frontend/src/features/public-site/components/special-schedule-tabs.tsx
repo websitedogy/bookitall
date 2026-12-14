@@ -14,15 +14,18 @@ export function SpecialScheduleTabs({
   service,
   serviceContent,
   scheduleContent,
+  extraTab,
 }: {
   service: ScheduleService;
   serviceContent: ReactNode;
   scheduleContent: ReactNode;
+  extraTab?: { id: string; label: string; content: ReactNode };
 }) {
-  const [activeTab, setActiveTab] = useState<"service" | "schedule">("service");
+  const [activeTab, setActiveTab] = useState<string>("service");
   const tabs = [
-    { id: "service" as const, label: SERVICE_LABEL[service] },
-    { id: "schedule" as const, label: "Special Schedule" },
+    { id: "service", label: SERVICE_LABEL[service] },
+    { id: "schedule", label: "Special Schedule" },
+    ...(extraTab ? [{ id: extraTab.id, label: extraTab.label }] : []),
   ];
 
   return (
@@ -45,7 +48,13 @@ export function SpecialScheduleTabs({
           </button>
         ))}
       </div>
-      <div role="tabpanel">{activeTab === "service" ? serviceContent : scheduleContent}</div>
+      <div role="tabpanel">
+        {activeTab === "service"
+          ? serviceContent
+          : extraTab && activeTab === extraTab.id
+            ? extraTab.content
+            : scheduleContent}
+      </div>
     </section>
   );
 }

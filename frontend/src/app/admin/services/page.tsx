@@ -23,6 +23,7 @@ const BADGES: Record<string, { box: string; badge: string; ring: string }> = {
   carpenter: { box: "bg-stone-50", badge: "bg-stone-200 text-stone-800", ring: "ring-stone-200" },
   appliance: { box: "bg-lime-50", badge: "bg-lime-100 text-lime-800", ring: "ring-lime-200" },
   "public-transport": { box: "bg-emerald-50", badge: "bg-emerald-100 text-emerald-800", ring: "ring-emerald-200" },
+  drivers: { box: "bg-sky-50", badge: "bg-sky-100 text-sky-800", ring: "ring-sky-200" },
   "goods-transport": { box: "bg-rose-50", badge: "bg-rose-100 text-rose-700", ring: "ring-rose-200" },
   "packers-movers": { box: "bg-fuchsia-50", badge: "bg-fuchsia-100 text-fuchsia-700", ring: "ring-fuchsia-200" },
   "cloud-kitchen": { box: "bg-red-50", badge: "bg-red-100 text-red-700", ring: "ring-red-200" },

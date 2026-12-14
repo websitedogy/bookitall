@@ -41,7 +41,7 @@ export function ServiceGrid({
           const serviceArt = serviceArtSrc(service.id);
           const cropBakedLabel =
             Boolean(serviceArt?.startsWith("/services/home/")) &&
-            !["beautician", "public-transport", "goods-transport"].includes(service.id);
+            !["beautician", "public-transport", "goods-transport", "drivers"].includes(service.id);
           return (
             <li key={service.id} className="min-w-0">
               <Link

@@ -33,8 +33,13 @@ export type PublicListingPost = {
   price?: string;
   details?: { key: string; label: string; value: string }[];
   vehicleType?: string;
+  vehicleTypes?: string;
+  transmission?: string;
+  experienceYears?: string;
   serviceType?: string;
   loadCapacity?: string;
+  rating?: number;
+  reviewCount?: number;
   stayKind?: "hotel" | "homestay" | string;
 };
 

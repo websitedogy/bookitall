@@ -47,6 +47,7 @@ export function ListingInfoTabs({
   location,
   description,
   rows,
+  rating = 0,
   reviewCount = 0,
   children,
 }: {
@@ -56,6 +57,7 @@ export function ListingInfoTabs({
   location?: string;
   description?: string;
   rows: ListingDetailRow[];
+  rating?: number;
   reviewCount?: number;
   children?: ReactNode;
 }) {
@@ -115,7 +117,7 @@ export function ListingInfoTabs({
             onClick={() => setAction("reviews")}
             icon={<Star className="h-3 w-3" aria-hidden />}
             label="Reviews"
-            badge={String(reviewCount)}
+            badge={reviewCount > 0 && rating > 0 ? `${rating.toFixed(1)} (${reviewCount})` : String(reviewCount)}
           />
           <ActionBadge
             active={action === "report"}
@@ -145,7 +147,8 @@ export function ListingInfoTabs({
         {compact ? (
           <div className="mt-4 flex gap-4 text-[12px] font-semibold text-[#7a6a52]">
             <button type="button" onClick={() => setAction("reviews")} className="inline-flex items-center gap-1">
-              <Star className="h-3 w-3" aria-hidden /> Reviews {reviewCount}
+              <Star className="h-3 w-3" aria-hidden />{" "}
+              {reviewCount > 0 && rating > 0 ? `${rating.toFixed(1)} · Reviews (${reviewCount})` : `Reviews ${reviewCount}`}
             </button>
             <button type="button" onClick={() => setAction("report")} className="inline-flex items-center gap-1">
               <Flag className="h-3 w-3" aria-hidden /> Report

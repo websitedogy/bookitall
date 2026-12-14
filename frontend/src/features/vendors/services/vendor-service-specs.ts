@@ -38,6 +38,25 @@ export const VENDOR_SERVICE_SPECS: Record<string, VendorServiceSpec> = {
       { kind: "photos", name: "photos", label: "Cab Photos" },
     ],
   },
+  drivers: {
+    id: "drivers",
+    title: "Drivers",
+    navLabel: "Drivers",
+    browseHref: publicBrowsePath("drivers"),
+    fields: [
+      { kind: "text", name: "driverName", label: "Driver Name", required: true, placeholder: "Ravi Kumar", wide: true },
+      { kind: "tel", name: "mobileNumber", label: "Mobile Number", required: true, placeholder: "9876543210" },
+      { kind: "select", name: "experienceYears", label: "Experience", required: true, options: ["1-2 years", "2-5 years", "5-10 years", "10+ years"] },
+      { kind: "select", name: "transmission", label: "Transmission", required: true, options: ["Manual & Automatic", "Manual", "Automatic"] },
+      { kind: "price", name: "price", label: "Tariff", units: [
+        { value: "PER_HOUR", label: "Per Hour" },
+        { value: "PER_DAY", label: "Per Day" },
+        { value: "PER_SHIFT", label: "Per Shift" },
+        { value: "PER_TRIP", label: "Per Trip" },
+      ] },
+      { kind: "photos", name: "photos", label: "Driver Photo" },
+    ],
+  },
   beautician: {
     id: "beautician",
     title: "Beauty",

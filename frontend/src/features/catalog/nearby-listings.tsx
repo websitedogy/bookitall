@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { MapPin } from "lucide-react";
+import { MapPin, Star } from "lucide-react";
 import { API_URL } from "@/shared/lib/api";
 import { ListingThumb } from "@/shared/ui/listing-thumb";
 import { PriceLabel } from "@/shared/ui/price-label";
@@ -191,8 +191,24 @@ export function NearbyProfessionals({
                       ? stayKindOf(ad) === "homestay"
                         ? "Homestay"
                         : "Hotel"
-                      : [ad.vehicleType, ad.loadCapacity, ad.serviceType].filter(Boolean).join(" · ") || ad.category || ad.vendor}
+                      : category === "drivers" || ad.categoryId === "drivers"
+                        ? [ad.experienceYears, ad.transmission, ad.vehicleTypes, ad.serviceType].filter(Boolean).join(" · ") || ad.category || ad.vendor
+                        : [ad.vehicleType, ad.loadCapacity, ad.serviceType].filter(Boolean).join(" · ") || ad.category || ad.vendor}
                   </span>
+                  {(ad.reviewCount ?? 0) > 0 || category === "drivers" || ad.categoryId === "drivers" ? (
+                    <span className="mt-1 flex items-center gap-1.5 text-[12px]">
+                      {(ad.reviewCount ?? 0) > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800 ring-1 ring-amber-200">
+                          <Star className="h-3 w-3 fill-amber-500 text-amber-500" aria-hidden />
+                          {(ad.rating ?? 0).toFixed(1)} ({ad.reviewCount})
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 font-semibold text-sky-800 ring-1 ring-sky-200">
+                          Verified driver · Phone after confirm
+                        </span>
+                      )}
+                    </span>
+                  ) : null}
                   {ad.location || ad.distanceKm != null ? (
                     <span className="mt-0.5 flex items-center gap-1 truncate text-[12px] text-[var(--studio-muted)]">
                       <MapPin className="h-3 w-3 shrink-0 text-[var(--primary)]" aria-hidden />
