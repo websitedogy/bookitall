@@ -80,6 +80,9 @@ export class VendorListingBodyDto {
   @FormString() experienceYears?: string;
   @FormString() feeFrom?: string;
   @FormString() vehicleTypes?: string;
+  @FormString() transmission?: string;
+  @FormString() languages?: string;
+  @FormString() tripType?: string;
   @FormString() coverage?: string;
   @FormString() includesPacking?: string;
   @FormString() propertyName?: string;
