@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common
 import { BookingEngineService } from './booking-engine.service';
 import { CheckoutDto, CompleteBookingDto, CreateBookingDto, ListBookingsQuery, PayBookingDto, RejectBookingDto, UpdateBookingStatusDto } from './dto/booking.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Public } from '../../common/decorators/public.decorator';
 import { paginateMeta } from '../../common/dto/pagination.dto';
 import { BookingStatus } from '../../common/enums/booking.enum';
 
@@ -93,11 +94,13 @@ export class BookingEngineController {
     return this.engine.createReview(userId, id, Number(body.rating), body.comment);
   }
 
+  @Public()
   @Get('listing/:listingId/reviews')
   listReviews(@Param('listingId') listingId: string) {
     return this.engine.listReviews(listingId);
   }
 
+  @Public()
   @Get('special-schedule/:scheduleId/reviews')
   listCabScheduleReviews(@Param('scheduleId') scheduleId: string) {
     return this.engine.listCabScheduleReviews(scheduleId);
