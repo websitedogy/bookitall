@@ -16,6 +16,7 @@ export class VendorListingsController {
     @Query('lat') lat?: string,
     @Query('lng') lng?: string,
     @Query('city') city?: string,
+    @Query('radiusKm') radiusKm?: string,
     @Query('q') q?: string,
   ) {
     return this.listings.listNearby({
@@ -23,6 +24,7 @@ export class VendorListingsController {
       lat: lat != null && lat !== '' ? Number(lat) : undefined,
       lng: lng != null && lng !== '' ? Number(lng) : undefined,
       city,
+      radiusKm: radiusKm != null && radiusKm !== '' ? Number(radiusKm) : undefined,
       q,
     });
   }

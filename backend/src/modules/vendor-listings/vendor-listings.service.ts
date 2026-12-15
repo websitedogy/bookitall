@@ -519,21 +519,71 @@ export class VendorListingsService {
       ...(await this.users.idsWithStatus(rows.map((row) => row.userId), UserStatus.INACTIVE)),
     ]);
     const visible = rows.filter((row) => !hidden.has(row.userId) && enabled.has(row.category));
-    const lat = query.lat != null && Number.isFinite(query.lat) ? query.lat : null;
-    const lng = query.lng != null && Number.isFinite(query.lng) ? query.lng : null;
+    const validCoords =
+      query.lat != null &&
+      query.lng != null &&
+      Number.isFinite(query.lat) &&
+      Number.isFinite(query.lng) &&
+      !(Math.abs(query.lat) < 0.0001 && Math.abs(query.lng) < 0.0001);
+    const lat = validCoords ? (query.lat as number) : null;
+    const lng = validCoords ? (query.lng as number) : null;
+    const cityNeedle = (query.city ?? '').trim();
+    const radiusKm =
+      query.radiusKm != null && Number.isFinite(query.radiusKm) && query.radiusKm > 0
+        ? Math.min(query.radiusKm, 250)
+        : 50;
+
+    let originLat = lat;
+    let originLng = lng;
+    if ((originLat == null || originLng == null) && cityNeedle && !needle) {
+      const geo = await geocodeIndiaAddress(cityNeedle);
+      if (geo) {
+        originLat = geo.lat;
+        originLng = geo.lng;
+      }
+    }
+    const filterByLocation = !needle && ((originLat != null && originLng != null) || Boolean(cityNeedle));
 
     const matched: { row: VendorListing; distanceKm: number | null }[] = [];
     for (const row of visible) {
       const pin = await this.listingPin(row);
       let distanceKm: number | null = null;
-      if (lat != null && lng != null && pin) {
-        distanceKm = haversineKm(lat, lng, pin.lat, pin.lng);
+      if (originLat != null && originLng != null && pin) {
+        distanceKm = haversineKm(originLat, originLng, pin.lat, pin.lng);
+      }
+      if (filterByLocation) {
+        if (originLat != null && originLng != null) {
+          if (distanceKm != null) {
+            if (distanceKm > radiusKm) continue;
+          } else if (!cityNeedle || !this.listingMatchesPlace(row, cityNeedle)) {
+            continue;
+          }
+        } else if (cityNeedle && !this.listingMatchesPlace(row, cityNeedle)) {
+          continue;
+        }
       }
       matched.push({ row, distanceKm });
     }
     matched.sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
     const reviewStats = await this.reviewStatsForListings(matched.map((item) => item.row.id));
     return matched.map((item) => this.toPost(item.row, item.distanceKm, false, reviewStats.get(item.row.id)));
+  }
+
+  private listingMatchesPlace(row: VendorListing, placeQuery: string) {
+    const broad = new Set(['india', 'telangana', 'andhra pradesh', 'karnataka', 'tamil nadu', 'maharashtra', 'kerala', 'delhi']);
+    const rawParts = placeQuery
+      .split(',')
+      .map((part) => part.trim().toLowerCase())
+      .filter((part) => part.length >= 3);
+    const specific = rawParts.filter((part) => !broad.has(part));
+    const tokens = specific.length ? specific : rawParts;
+    if (!tokens.length) return true;
+    const fields = row.fields ?? {};
+    const haystack = [fields.city, fields.area, fields.district, fields.location, fields.address, fields.street, fields.destinations]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return tokens.some((token) => haystack.includes(token));
   }
 
   async listMine(userId: string, category?: string, lat?: number, lng?: number) {

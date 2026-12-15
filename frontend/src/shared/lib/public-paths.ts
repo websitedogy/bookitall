@@ -50,7 +50,11 @@ export function listingCanonicalPath(listing: {
   city?: string;
 }) {
   const published = listing.canonicalPath || listing.href;
-  if (published && published.startsWith("/") && !published.startsWith("/listings/")) {
+  const isBrokenTwoSegCity =
+    Boolean(published) &&
+    listing.categoryId in CITY_BROWSE &&
+    published!.split("/").filter(Boolean).length < 3;
+  if (published && published.startsWith("/") && !published.startsWith("/listings/") && !isBrokenTwoSegCity) {
     return published;
   }
   const slug = `${slugify(listing.title) || listing.categoryId}-${listing.id}`;

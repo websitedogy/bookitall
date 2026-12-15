@@ -15,15 +15,16 @@ import {
   type SavedLocation,
 } from "@/shared/lib/geo";
 
-const POPULAR_PLACES: StreetAddress[] = [
-  { line1: "Hyderabad", line2: "Telangana", full: "Hyderabad, Telangana" },
-  { line1: "Bengaluru", line2: "Karnataka", full: "Bengaluru, Karnataka" },
-  { line1: "Goa", line2: "", full: "Goa" },
-  { line1: "Chennai", line2: "Tamil Nadu", full: "Chennai, Tamil Nadu" },
-  { line1: "Mumbai", line2: "Maharashtra", full: "Mumbai, Maharashtra" },
-  { line1: "Vijayawada", line2: "Andhra Pradesh", full: "Vijayawada, Andhra Pradesh" },
-  { line1: "Delhi", line2: "Delhi", full: "Delhi" },
-  { line1: "Pune", line2: "Maharashtra", full: "Pune, Maharashtra" },
+const POPULAR_PLACES: Array<StreetAddress & { lat: number; lng: number }> = [
+  { line1: "Hyderabad", line2: "Telangana", full: "Hyderabad, Telangana", lat: 17.385, lng: 78.4867 },
+  { line1: "Khammam", line2: "Telangana", full: "Khammam, Telangana", lat: 17.2473, lng: 80.1514 },
+  { line1: "Bengaluru", line2: "Karnataka", full: "Bengaluru, Karnataka", lat: 12.9716, lng: 77.5946 },
+  { line1: "Goa", line2: "", full: "Goa", lat: 15.2993, lng: 74.124 },
+  { line1: "Chennai", line2: "Tamil Nadu", full: "Chennai, Tamil Nadu", lat: 13.0827, lng: 80.2707 },
+  { line1: "Mumbai", line2: "Maharashtra", full: "Mumbai, Maharashtra", lat: 19.076, lng: 72.8777 },
+  { line1: "Vijayawada", line2: "Andhra Pradesh", full: "Vijayawada, Andhra Pradesh", lat: 16.5062, lng: 80.648 },
+  { line1: "Delhi", line2: "Delhi", full: "Delhi", lat: 28.6139, lng: 77.209 },
+  { line1: "Pune", line2: "Maharashtra", full: "Pune, Maharashtra", lat: 18.5204, lng: 73.8567 },
 ];
 
 function pickPopular(recent: StreetAddress[], min = 5) {
@@ -61,7 +62,7 @@ export function LiveLocation({
     const saved = readSavedLocation();
     if (saved) setPlace(saved);
     setRecent(readRecentLocations());
-    if (!saved?.houseNumber && !saved?.buildingName) void detect();
+    if (!saved) void detect();
   }, []);
 
   useEffect(() => {

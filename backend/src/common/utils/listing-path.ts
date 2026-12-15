@@ -11,6 +11,7 @@ const CITY_BROWSE: Record<string, string> = {
   appliance: '/appliance/hyderabad',
   jobs: '/jobs/hyderabad',
   'public-transport': '/public-transport/hyderabad',
+  drivers: '/drivers/hyderabad',
   'goods-transport': '/goods-transport/hyderabad',
   'packers-movers': '/packers-movers/hyderabad',
   'cloud-kitchen': '/cloud-kitchen/hyderabad',

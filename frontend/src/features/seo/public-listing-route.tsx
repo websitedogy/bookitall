@@ -27,6 +27,8 @@ function asDetail(listing: NonNullable<Awaited<ReturnType<typeof getVendorListin
     unitPrice: listing.unitPrice,
     priceUnit: listing.priceUnit,
     bookable: listing.bookable,
+    rating: listing.rating,
+    reviewCount: listing.reviewCount,
   };
 }
 

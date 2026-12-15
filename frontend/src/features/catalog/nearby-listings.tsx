@@ -70,19 +70,19 @@ export function NearbyProfessionals({
 
   useEffect(() => {
     let cancelled = false;
+    const saved = readSavedLocation();
+    const hasSavedLocation = Boolean((saved?.lat != null && saved.lng != null) || saved?.line1 || city);
+    if (hasSavedLocation) setLoading(true);
     async function load() {
       let lat = "";
       let lng = "";
-      let selectedCity = "";
-      const saved = readSavedLocation();
+      let selectedCity = saved?.full || saved?.line1 || "";
       if (saved?.lat != null && saved.lng != null) {
         lat = String(saved.lat);
         lng = String(saved.lng);
-      } else if (saved?.line1) {
-        selectedCity = saved.line1;
-      } else {
+      } else if (!saved?.line1) {
         try {
-          const pos = await getExactPosition(12000);
+          const pos = await getExactPosition(8000);
           lat = String(pos.coords.latitude);
           lng = String(pos.coords.longitude);
         } catch {
@@ -93,6 +93,7 @@ export function NearbyProfessionals({
       if (lat) params.set("lat", lat);
       if (lng) params.set("lng", lng);
       if (city || selectedCity) params.set("city", city || selectedCity);
+      if ((lat && lng) || city || selectedCity) params.set("radiusKm", "50");
       const res = await fetch(`${API_URL}/vendor-listings?${params.toString()}`, { cache: "no-store" });
       const json = (await res.json()) as { data?: PublicListingPost[] };
       if (!cancelled) {
@@ -103,7 +104,7 @@ export function NearbyProfessionals({
     }
     load().catch(() => {
       if (!cancelled) {
-        if (!initialAds.length) setAds([]);
+        if (hasSavedLocation || !initialAds.length) setAds([]);
         setLoading(false);
       }
     });
