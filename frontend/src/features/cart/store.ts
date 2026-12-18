@@ -36,6 +36,7 @@ export type CartItem = {
   maxRooms?: number;
   childPolicy?: string;
   extraGuestCharge?: number;
+  advancePayment?: number;
   selectedService?: string;
 };
 

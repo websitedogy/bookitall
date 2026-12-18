@@ -247,6 +247,21 @@ export function BookingsList({
     }
   }
 
+  async function cancelOrder(id: string) {
+    if (!token) return;
+    setBusy(id);
+    try {
+      await api(`/bookings/${id}/status`, {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({ status: "CANCELLED", note: "Cancelled by vendor" }),
+      });
+      await load(page);
+    } finally {
+      setBusy("");
+    }
+  }
+
   if (!token) {
     return (
       <div className="px-4 py-6 md:px-0">
@@ -409,6 +424,16 @@ export function BookingsList({
                   className="mt-3 inline-flex h-9 w-full items-center justify-center bg-[var(--primary)] text-xs font-semibold text-white disabled:opacity-60"
                 >
                   Guest vacated — room free
+                </button>
+              ) : null}
+              {scope === "orders" && ["PENDING", "CONFIRMED", "ASSIGNED", "IN_PROGRESS"].includes(booking.status) ? (
+                <button
+                  type="button"
+                  disabled={busy === booking.id}
+                  onClick={() => void cancelOrder(booking.id)}
+                  className="mt-3 inline-flex h-9 w-full items-center justify-center border border-red-200 text-xs font-semibold text-red-600 disabled:opacity-60"
+                >
+                  Cancel booking
                 </button>
               ) : null}
               {booking.type !== "HOTEL" && booking.serviceStartedAt ? <ServiceDuration booking={booking} /> : null}

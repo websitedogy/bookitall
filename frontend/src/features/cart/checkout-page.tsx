@@ -260,6 +260,7 @@ export function CheckoutPage() {
                     {nightsBetween(item.checkIn, item.checkOut)} night{nightsBetween(item.checkIn, item.checkOut) === 1 ? "" : "s"}
                     {item.guests ? ` · ${item.guests} member${item.guests === 1 ? "" : "s"}` : ""}
                     {item.children != null ? (item.children > 0 ? ` · ${item.children} child${item.children === 1 ? "" : "ren"}` : " · No children") : ""}
+                    {item.advancePayment ? ` · Advance ${inr(item.advancePayment)}` : ""}
                   </span>
                 ) : (
                   <span className="block text-xs text-[var(--text-muted)]">× {item.quantity}</span>

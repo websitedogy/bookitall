@@ -52,6 +52,7 @@ export function HotelRegistrationForm({ embedded = false }: { embedded?: boolean
   const [bookingMode, setBookingMode] = useDraftState("hotels", "bookingMode", "Instant Booking");
   const [cancellation, setCancellation] = useDraftState("hotels", "cancellation", "Free Cancellation");
   const [extraGuest, setExtraGuest] = useDraftState("hotels", "extraGuest", "");
+  const [advancePayment, setAdvancePayment] = useDraftState("hotels", "advancePayment", "");
   const [childPolicy, setChildPolicy] = useDraftState("hotels", "childPolicy", "Children Allowed");
   const [advanceNotice, setAdvanceNotice] = useDraftState("hotels", "advanceNotice", "Immediate");
   const [booking24, setBooking24] = useDraftState("hotels", "booking24", "Yes");
@@ -198,6 +199,7 @@ export function HotelRegistrationForm({ embedded = false }: { embedded?: boolean
       body.append("bookingMode", bookingMode);
       body.append("cancellation", cancellation);
       body.append("extraGuestCharge", extraGuest);
+      body.append("advancePayment", advancePayment);
       body.append("childPolicy", childPolicy);
       body.append("checkInTime", "12:00");
       body.append("checkOutTime", "11:00");
@@ -403,6 +405,9 @@ export function HotelRegistrationForm({ embedded = false }: { embedded?: boolean
               </StayField>
               <StayField label="Extra Guest Charge (₹)">
                 <input value={extraGuest} onChange={(e) => setExtraGuest(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="Per guest/night" inputMode="numeric" className={stayInputClass} />
+              </StayField>
+              <StayField label="Advance Payment (₹)">
+                <input value={advancePayment} onChange={(e) => setAdvancePayment(e.target.value.replace(/\D/g, "").slice(0, 7))} placeholder="Amount payable by guest" inputMode="numeric" className={stayInputClass} />
               </StayField>
               <StayField label="Child Policy">
                 <select value={childPolicy} onChange={(e) => setChildPolicy(e.target.value)} className={stayInputClass}>

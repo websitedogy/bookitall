@@ -20,7 +20,7 @@ const tabs = [
   },
   {
     href: "/vendors/services",
-    label: "Register",
+    label: "Service Register",
     official: true,
     match: (path: string) => path.startsWith("/vendors/services") || path.startsWith("/add-service") || path.startsWith("/partner/listings"),
   },
@@ -71,7 +71,7 @@ export function MobileTabBar() {
                   {tab.official ? (
                     <span className="relative inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#f97316] text-white shadow-[0_8px_18px_-6px_rgba(249,115,22,0.7)] ring-4 ring-white md:h-10 md:w-10 md:shadow-none md:ring-0">
                       <Plus className="h-6 w-6 md:h-5 md:w-5" strokeWidth={2.4} aria-hidden />
-                      <span className="sr-only">Register</span>
+                      <span className="sr-only">Service Register</span>
                     </span>
                   ) : Icon ? (
                     <span

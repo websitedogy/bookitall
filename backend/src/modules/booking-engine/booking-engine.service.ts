@@ -108,6 +108,12 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
           await this.assertHotelStayAvailable(priced);
         }
         let bookingDetails: Record<string, unknown> = priced.details;
+        const customer = await this.users.getOrFail(customerId);
+        bookingDetails = {
+          ...bookingDetails,
+          customerName: String(customer.fullName ?? '').trim(),
+          customerPhone: String(customer.phone ?? '').trim(),
+        };
         if (specialScheduleId) {
           priced = await this.priceBooking(resolved);
           await this.assertSpecialScheduleAvailable(
@@ -791,6 +797,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       listingCategory: listing.category,
       listingImage: listing.photoUrls?.[0] ?? null,
       vendorName: listing.fields?.listedBy || listing.title,
+      advancePayment: dto.details?.advancePayment ?? listing.fields?.advancePayment ?? null,
     };
     if (listing.catalogId) {
       if (type === BookingType.HOTEL && !dto.details.hotelId) extra.hotelId = listing.catalogId;

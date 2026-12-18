@@ -73,7 +73,7 @@ export function BookingDetailPage({ id }: { id: string }) {
       const res = await api<Booking>(`/bookings/${booking.id}/status`, {
         method: "PATCH",
         token,
-        body: JSON.stringify({ status: "CANCELLED", note: "Cancelled by customer" }),
+        body: JSON.stringify({ status: "CANCELLED", note: isVendorView ? "Cancelled by vendor" : "Cancelled by customer" }),
       });
       setBooking(res.data ?? booking);
     } catch (err) {
@@ -123,7 +123,9 @@ export function BookingDetailPage({ id }: { id: string }) {
   const isSpecialSchedule = Boolean(booking.details?.specialScheduleId);
   const unpaid = booking.payment?.status === "PENDING" || booking.payment?.status === "FAILED" || !booking.payment;
   const canPay = unpaid && !["CANCELLED", "REFUNDED", "COMPLETED"].includes(booking.status) && booking.status === "AWAITING_PAYMENT";
-  const canCancel = ["AWAITING_PAYMENT", "PENDING", "CONFIRMED", "ASSIGNED"].includes(booking.status) && booking.customerId === userId;
+  const canCancel =
+    ["AWAITING_PAYMENT", "PENDING", "CONFIRMED", "ASSIGNED", "IN_PROGRESS"].includes(booking.status) &&
+    (booking.customerId === userId || booking.partnerId === userId || booking.assigneeId === userId);
   const waitingVendor = booking.status === "PENDING" && !booking.escalatedToAdmin;
   const waitingAdmin = booking.status === "PENDING" && Boolean(booking.escalatedToAdmin);
   const vendorCanDecide =
@@ -186,6 +188,9 @@ export function BookingDetailPage({ id }: { id: string }) {
             />
           ) : null}
           {booking.details?.guests ? <Row label="Members" value={String(booking.details.guests)} /> : null}
+          {Number(booking.details?.advancePayment) > 0 ? (
+            <Row label="Advance payment" value={inr(Number(booking.details.advancePayment))} />
+          ) : null}
           {booking.details?.children != null ? (
             <Row label="Children" value={Number(booking.details.children) > 0 ? String(booking.details.children) : "None"} />
           ) : null}

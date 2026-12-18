@@ -88,6 +88,9 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   const unitPrice = selectedRoom?.rate || defaultPrice;
   const canBook = Boolean(listing.bookable && unitPrice > 0);
   const isHotel = listing.categoryId === "hotels" || listing.categoryId === "homestay" || listing.categoryId === "homestays";
+  const advancePayment = isHotel
+    ? Number(listing.details?.find((item) => item.key === "advancePayment")?.value?.replace(/[^0-9.]/g, "") ?? 0)
+    : 0;
   const isTour = listing.categoryId === "tours";
   const isCab = listing.categoryId === "cabs";
   const isStay = isHotel || isTour;
@@ -194,6 +197,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
       maxRooms: isHotel ? availableRooms : undefined,
       childPolicy: isHotel ? listing.childPolicy : undefined,
       extraGuestCharge: isHotel ? listing.extraGuestCharge || 0 : undefined,
+      advancePayment: isHotel ? advancePayment : undefined,
       checkIn: isHotel ? checkIn : undefined,
       checkOut: isHotel ? checkOut : undefined,
       travelers: isTour ? travelers : undefined,
@@ -585,6 +589,9 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
                     {stayQuote.nights} night{stayQuote.nights === 1 ? "" : "s"} × {effectiveRoomsCount} room{effectiveRoomsCount === 1 ? "" : "s"} × {inr(unitPrice)}
                   </p>
                   <p className="mt-1 text-sm font-semibold text-[#0f3d38]">Charge {inr(stayQuote.total)} before tax</p>
+                  {advancePayment > 0 ? (
+                    <p className="mt-1 text-[12px] font-semibold text-[#8a5a12]">Advance payment {inr(advancePayment)}</p>
+                  ) : null}
                 </>
               ) : (
                 <p className="text-[13px] text-[#5b6e68]">Choose check-in and check-out. The charge follows those dates.</p>

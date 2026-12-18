@@ -77,6 +77,7 @@ export type Booking = {
   createdAt: string;
   customerId?: string;
   partnerId?: string | null;
+  assigneeId?: string | null;
   assignedDriver?: { fullName: string; phone: string } | null;
   vendorRespondBy?: string | null;
   escalatedToAdmin?: boolean;

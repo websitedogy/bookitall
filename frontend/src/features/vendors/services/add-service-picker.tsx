@@ -25,7 +25,7 @@ export function AddServicePicker() {
       <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] pl-12 pr-4 md:h-auto md:flex-col md:items-start md:justify-start md:border-0 md:px-0 md:pb-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <FormBackButton fallback="/" />
-          <h1 className="text-[17px] font-semibold tracking-tight md:mt-1 md:text-3xl">Place Register</h1>
+          <h1 className="text-[17px] font-semibold tracking-tight md:mt-1 md:text-3xl">Service Register</h1>
         </div>
         <p className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--primary)] md:order-first md:text-[11px] md:tracking-[0.16em]">
           Vendor only
