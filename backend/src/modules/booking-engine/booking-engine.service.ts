@@ -39,13 +39,17 @@ import { GoodsTransportSchedule } from '../special-schedules/entities/goods-tran
 import { ListingStatus } from '../vendor-listings/entities/vendor-listing.entity';
 import { PlatformServicesService } from '../platform-services/platform-services.service';
 import { isChildrenNotAllowed, parseMaxGuestsValue, parseRoomRates } from '../hotels/room-rates.util';
+import { VerifyBookingAdvanceDto } from '../payments/dto/verify-booking-advance.dto';
 
 const VENDOR_RESPOND_MS = 5 * 60 * 1000;
+const VENDOR_PUSH_REMINDER_MS = 25_000;
+const VENDOR_PUSH_MAX_ALERTS = 6;
 
 @Injectable()
 export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(BookingEngineService.name);
   private vendorWatch?: ReturnType<typeof setInterval>;
+  private readonly vendorPushState = new Map<string, { lastSentAt: number; count: number }>();
 
   constructor(
     @InjectRepository(Booking) private readonly bookings: Repository<Booking>,
@@ -157,6 +161,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
           await this.notify(priced.partnerId, NotificationType.BOOKING_CREATED, 'New booking', booking.bookingNumber, {
             href: '/vendors/my-orders',
             bookingId: booking.id,
+            skipPush: true,
           });
         }
         try {
@@ -355,7 +360,119 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     return this.getById(bookingId);
   }
 
-  async updateStatus(actorId: string, role: string, bookingId: string, status: BookingStatus, note?: string) {
+  async createHotelAdvanceOrder(customerId: string, bookingId: string) {
+    const booking = await this.getById(bookingId);
+    if (booking.customerId !== customerId) throw new ForbiddenException();
+    if (
+      booking.type !== BookingType.HOTEL ||
+      booking.status !== BookingStatus.AWAITING_PAYMENT
+    ) {
+      throw new BadRequestException(
+        'This hotel booking is not awaiting an advance payment.',
+      );
+    }
+    const configuredAdvance = Number(booking.details?.advancePayment);
+    if (!Number.isFinite(configuredAdvance) || configuredAdvance <= 0) {
+      throw new BadRequestException(
+        'This hotel does not require an advance payment.',
+      );
+    }
+    const amount = Math.min(configuredAdvance, Number(booking.total));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('The hotel advance amount is invalid.');
+    }
+    return this.payments.createRazorpayAdvanceOrder(
+      booking.id,
+      amount,
+      booking.bookingNumber,
+    );
+  }
+
+  async verifyHotelAdvancePayment(
+    customerId: string,
+    bookingId: string,
+    dto: VerifyBookingAdvanceDto,
+  ) {
+    return this.locks.withLock(
+      REDIS_KEYS.bookingLock(`hotel-advance:${bookingId}`),
+      async () => {
+        let booking = await this.getById(bookingId);
+        if (booking.customerId !== customerId) throw new ForbiddenException();
+        if (booking.type !== BookingType.HOTEL) {
+          throw new BadRequestException(
+            'Advance payments are only available for hotel bookings.',
+          );
+        }
+        const previouslyPaid = booking.payment?.status === PaymentStatus.SUCCESS;
+        const cancelled = [
+          BookingStatus.CANCELLED,
+          BookingStatus.REFUNDED,
+        ].includes(booking.status);
+        if (
+          !cancelled &&
+          booking.status !== BookingStatus.AWAITING_PAYMENT &&
+          !previouslyPaid
+        ) {
+          throw new BadRequestException(
+            'This hotel booking is not awaiting an advance payment.',
+          );
+        }
+
+        const payment = await this.payments.verifyRazorpayAdvancePayment(
+          booking.id,
+          dto,
+        );
+        booking = await this.getById(bookingId);
+        if (
+          [BookingStatus.CANCELLED, BookingStatus.REFUNDED].includes(
+            booking.status,
+          )
+        ) {
+          await this.refundIfPaid(booking);
+          return this.getById(bookingId);
+        }
+        if (booking.status === BookingStatus.AWAITING_PAYMENT) {
+          await this.transition(
+            booking,
+            BookingStatus.PENDING,
+            customerId,
+            'Hotel advance payment captured',
+          );
+          await this.openVendorWindow(booking.id);
+          await this.alertVendor(await this.getById(booking.id));
+          await this.notify(
+            customerId,
+            NotificationType.PAYMENT_SUCCESS,
+            'Hotel advance paid',
+            `${booking.bookingNumber} · ₹${Number(payment.amount).toFixed(2)}`,
+            { href: `/my-bookings/${booking.id}`, bookingId: booking.id },
+          );
+        }
+        return this.getById(booking.id);
+      },
+    );
+  }
+
+  async updateStatus(
+    actorId: string,
+    role: string,
+    bookingId: string,
+    status: BookingStatus,
+    note?: string,
+  ) {
+    return this.locks.withLock(
+      REDIS_KEYS.bookingLock(`hotel-advance:${bookingId}`),
+      () => this.updateStatusUnderLock(actorId, role, bookingId, status, note),
+    );
+  }
+
+  private async updateStatusUnderLock(
+    actorId: string,
+    role: string,
+    bookingId: string,
+    status: BookingStatus,
+    note?: string,
+  ) {
     const booking = await this.getById(bookingId);
     this.assertCanMutate(booking, actorId, role as UserRole);
     if (role === UserRole.CUSTOMER && status !== BookingStatus.CANCELLED) {
@@ -374,6 +491,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     }
     await this.transition(booking, status, actorId, note);
     if (status === BookingStatus.COMPLETED) {
+      await this.closeCompletedSpecialSchedule(booking);
       await this.settle(booking);
     }
     if (status === BookingStatus.CANCELLED) {
@@ -427,6 +545,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Start the service before completing it');
     }
     await this.transition(booking, BookingStatus.COMPLETED, actorId, 'Service completed');
+    await this.closeCompletedSpecialSchedule(booking);
     await this.settle(booking);
     return this.present(await this.getById(bookingId), actorId, role);
   }
@@ -727,8 +846,9 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (!payment || payment.status !== PaymentStatus.SUCCESS) {
       return;
     }
-    await this.payments.refund(booking.id);
-    if (payment.method === PaymentMethod.WALLET) {
+    const refunded = await this.payments.refund(booking.id);
+    if (refunded?.status !== PaymentStatus.REFUNDED) return;
+    if (payment.method === PaymentMethod.WALLET && payment.gateway !== 'razorpay') {
       await this.wallet.creditAvailable(
         booking.customerId,
         Number(payment.amount),
@@ -740,7 +860,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     await this.notify(
       booking.customerId,
       NotificationType.PAYMENT_SUCCESS,
-      'Refund issued',
+      refunded.gatewayPayload?.refundStatus === 'pending' ? 'Refund processing' : 'Refund issued',
       `${booking.bookingNumber} · ₹${Number(payment.amount).toFixed(2)}`,
       { href: `/my-bookings/${booking.id}`, bookingId: booking.id },
     );
@@ -797,8 +917,16 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       listingCategory: listing.category,
       listingImage: listing.photoUrls?.[0] ?? null,
       vendorName: listing.fields?.listedBy || listing.title,
-      advancePayment: dto.details?.advancePayment ?? listing.fields?.advancePayment ?? null,
+      advancePayment: null,
     };
+    if (type === BookingType.HOTEL) {
+      const configuredAdvance = Number(
+        String(listing.fields?.advancePayment ?? '').replace(/[^\d.]/g, ''),
+      );
+      if (Number.isFinite(configuredAdvance) && configuredAdvance > 0) {
+        extra.advancePayment = configuredAdvance;
+      }
+    }
     if (listing.catalogId) {
       if (type === BookingType.HOTEL && !dto.details.hotelId) extra.hotelId = listing.catalogId;
       if (type === BookingType.TOUR && !dto.details.tourId) extra.tourId = listing.catalogId;
@@ -969,6 +1097,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       BookingStatus.ASSIGNED,
       BookingStatus.IN_PROGRESS,
     ];
+    const occupiedStatuses = [...activeStatuses, BookingStatus.COMPLETED];
     if (scheduleType === 'cabs') {
       const schedule = await this.cabSchedules.findOne({ where: { id: scheduleId } });
       if (
@@ -977,6 +1106,19 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         schedule.departureAt.getTime() <= Date.now() ||
         !(await this.hasApprovedCabListing(schedule.partnerId, schedule.vehicleId))
       ) {
+        throw new NotFoundException('This scheduled cab trip is no longer available.');
+      }
+      const startedOrCompleted = await this.bookings
+        .createQueryBuilder('booking')
+        .where("booking.details ->> 'specialScheduleType' = 'cabs'")
+        .andWhere("booking.details ->> 'specialScheduleId' = :scheduleId", {
+          scheduleId,
+        })
+        .andWhere('booking.status IN (:...statuses)', {
+          statuses: [BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED],
+        })
+        .getOne();
+      if (startedOrCompleted) {
         throw new NotFoundException('This scheduled cab trip is no longer available.');
       }
       if (schedule.partnerId === customerId) {
@@ -988,10 +1130,10 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         .andWhere("booking.details ->> 'specialScheduleId' = :scheduleId", {
           scheduleId,
         })
-        .andWhere('booking.status IN (:...statuses)', { statuses: activeStatuses })
+        .andWhere('booking.status IN (:...statuses)', { statuses: occupiedStatuses })
         .getOne();
       if (duplicate) {
-        throw new ConflictException('You already have an active booking for this trip.');
+        throw new ConflictException('You already have a booking for this trip.');
       }
       const legacyRequest = await this.cabRequests.findOne({
         where: { scheduleId, customerId, status: In(['PENDING', 'ACCEPTED']) },
@@ -1009,7 +1151,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         .andWhere("booking.details ->> 'specialScheduleId' = :scheduleId", {
           scheduleId,
         })
-        .andWhere('booking.status IN (:...statuses)', { statuses: activeStatuses })
+        .andWhere('booking.status IN (:...statuses)', { statuses: occupiedStatuses })
         .getRawOne<{ seats: string }>();
       const legacySeats = await this.cabRequests
         .createQueryBuilder('request')
@@ -1055,7 +1197,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       .andWhere("booking.details ->> 'specialScheduleId' = :scheduleId", {
         scheduleId,
       })
-      .andWhere('booking.status IN (:...statuses)', { statuses: activeStatuses })
+      .andWhere('booking.status IN (:...statuses)', { statuses: occupiedStatuses })
       .getOne();
     if (existing) {
       throw new ConflictException('This goods transport schedule has already been booked.');
@@ -1139,7 +1281,8 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       if (tour.groupSize > 0 && travelers > tour.groupSize) {
         throw new BadRequestException(`This tour allows up to ${tour.groupSize} traveler(s).`);
       }
-      const scheduledAt = this.assertValidTourDate(details.travelDate);
+      const travelDate = details.travelDate ?? details.scheduledAt;
+      const scheduledAt = this.assertValidTourDate(travelDate);
       const subtotal = Number((travelers * Number(tour.pricePerPerson)).toFixed(2));
       return {
         partnerId: tour.partnerId,
@@ -1147,8 +1290,15 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         subtotal,
         tax: this.taxAmount(BookingType.TOUR, subtotal),
         scheduledAt,
-        lockKey: `${tour.id}:${String(details.travelDate ?? '')}`,
-        details: { ...details, tourName: tour.name, travelers, quantity: travelers },
+        lockKey: `${tour.id}:${String(travelDate ?? '')}`,
+        details: {
+          ...details,
+          listingCategory: String(details.listingCategory || 'tours'),
+          listingTitle: String(details.listingTitle || tour.name),
+          tourName: tour.name,
+          travelers,
+          quantity: travelers,
+        },
       };
     }
     if (dto.type === BookingType.CAB && details.fareClass && !details.listingId) {
@@ -1535,14 +1685,20 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     throw new ForbiddenException('Not allowed to decide this order');
   }
 
-  private assertVendorWindow(booking: Booking, role: UserRole) {
-    const vendorTimeUp = booking.escalatedToAdmin || this.vendorDeadlinePassed(booking);
-    if (isPanelRole(role)) {
-      if (booking.status === BookingStatus.PENDING && !vendorTimeUp) {
-        throw new BadRequestException('Vendor still has 5 minutes to accept or reject this order.');
-      }
-      return;
+  private async closeCompletedSpecialSchedule(booking: Booking) {
+    const scheduleId = String(booking.details?.specialScheduleId ?? '').trim();
+    const scheduleType = String(booking.details?.specialScheduleType ?? '').trim();
+    if (!scheduleId) return;
+    if (scheduleType === 'cabs' && typeof this.cabSchedules?.update === 'function') {
+      await this.cabSchedules.update({ id: scheduleId, status: 'OPEN' }, { status: 'COMPLETED' });
+    } else if (scheduleType === 'goods-transport' && typeof this.goodsSchedules?.update === 'function') {
+      await this.goodsSchedules.update({ id: scheduleId, status: 'OPEN' }, { status: 'COMPLETED' });
     }
+  }
+
+  private assertVendorWindow(booking: Booking, role: UserRole) {
+    if (isPanelRole(role)) return;
+    const vendorTimeUp = booking.escalatedToAdmin || this.vendorDeadlinePassed(booking);
     if (vendorTimeUp) {
       throw new BadRequestException('Time is up. Admin will accept or reject this order.');
     }
@@ -1586,12 +1742,18 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     const target = booking.partnerId || booking.assigneeId;
     if (!target) return;
     const title = this.bookingTitle(booking);
+    this.vendorPushState.set(booking.id, { lastSentAt: Date.now(), count: 1 });
     await this.notify(
       target,
       NotificationType.BOOKING_CREATED,
       'New order',
       `Accept or reject ${title}`,
-      { href: '/vendors/my-orders', bookingId: booking.id, kind: 'vendor_request' },
+      {
+        href: '/vendors/my-orders',
+        bookingId: booking.id,
+        kind: 'vendor_request',
+        pushTag: `booking-${booking.id}-0`,
+      },
     );
     this.realtime.emitToUser(target, 'booking:vendor-request', this.vendorPayload(booking));
   }
@@ -1602,8 +1764,13 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         where: { status: BookingStatus.PENDING, escalatedToAdmin: false },
         relations: { payment: true },
       });
+      const openIds = new Set(open.map((row) => row.id));
+      for (const id of this.vendorPushState.keys()) {
+        if (!openIds.has(id)) this.vendorPushState.delete(id);
+      }
       for (const booking of open) {
         if (this.vendorDeadlinePassed(booking)) {
+          this.vendorPushState.delete(booking.id);
           booking.escalatedToAdmin = true;
           await this.bookings.update(booking.id, { escalatedToAdmin: true });
           const title = this.bookingTitle(booking);
@@ -1621,7 +1788,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
               NotificationType.BOOKING_STATUS,
               'Order moved to admin',
               booking.bookingNumber,
-              { href: '/vendors/my-orders', bookingId: booking.id },
+              { href: '/vendors/my-orders', bookingId: booking.id, pushTag: `booking-escalated-${booking.id}` },
             );
             this.realtime.emitToUser(booking.partnerId, 'booking:updated', { id: booking.id, status: booking.status, escalatedToAdmin: true });
           }
@@ -1630,7 +1797,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
             NotificationType.BOOKING_STATUS,
             'Waiting for admin',
             booking.bookingNumber,
-            { href: `/my-bookings/${booking.id}`, bookingId: booking.id },
+            { href: `/my-bookings/${booking.id}`, bookingId: booking.id, pushTag: `booking-escalated-${booking.id}` },
           );
           this.realtime.emitToUser(booking.customerId, 'booking:updated', { id: booking.id, status: booking.status, escalatedToAdmin: true });
           continue;
@@ -1638,6 +1805,25 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
         const target = booking.partnerId || booking.assigneeId;
         if (target) {
           this.realtime.emitToUser(target, 'booking:vendor-request', this.vendorPayload(booking));
+          const now = Date.now();
+          const state = this.vendorPushState.get(booking.id);
+          if (
+            !state ||
+            (state.count < VENDOR_PUSH_MAX_ALERTS && now - state.lastSentAt >= VENDOR_PUSH_REMINDER_MS)
+          ) {
+            const nextCount = (state?.count ?? 0) + 1;
+            this.vendorPushState.set(booking.id, { lastSentAt: now, count: nextCount });
+            const title = this.bookingTitle(booking);
+            void this.notifications
+              .pushToUser(target, {
+                title: 'New order waiting',
+                body: `Accept or reject ${title}`,
+                url: '/vendors/my-orders',
+                tag: `booking-${booking.id}-${nextCount - 1}`,
+                ring: true,
+              })
+              .catch(() => undefined);
+          }
         }
       }
     } catch (error) {
@@ -2081,14 +2267,21 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
   private async notify(userId: string, type: NotificationType, title: string, body: string, metadata?: Record<string, unknown>) {
     await this.notifications.create(userId, type, title, body, metadata);
     this.realtime.emitToUser(userId, 'notification:new', { title, body, metadata });
+    if (metadata?.skipPush === true) return;
     try {
       const href = typeof metadata?.href === 'string' ? metadata.href : '/my-bookings';
       const bookingId = typeof metadata?.bookingId === 'string' ? metadata.bookingId : '';
+      const pushTag =
+        typeof metadata?.pushTag === 'string'
+          ? metadata.pushTag
+          : bookingId
+            ? `booking-${bookingId}`
+            : `note-${type}`;
       await this.notifications.pushToUser(userId, {
         title,
         body,
         url: href,
-        tag: bookingId ? `booking-${bookingId}` : `note-${type}`,
+        tag: pushTag,
         ring: metadata?.kind === 'vendor_request',
       });
     } catch {

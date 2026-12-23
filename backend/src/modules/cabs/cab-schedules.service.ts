@@ -254,7 +254,21 @@ export class CabSchedulesService implements OnModuleInit {
       .orderBy('schedule.departureAt', 'ASC')
       .take(100)
       .getMany();
-    const withAvailability = await this.withSeatsRemaining(rows);
+    if (!rows.length) return [];
+    const finishedRows = await this.bookings
+      .createQueryBuilder('booking')
+      .select("booking.details ->> 'specialScheduleId'", 'scheduleId')
+      .where("booking.details ->> 'specialScheduleType' = 'cabs'")
+      .andWhere("booking.details ->> 'specialScheduleId' IN (:...ids)", {
+        ids: rows.map((row) => row.id),
+      })
+      .andWhere('booking.status IN (:...statuses)', {
+        statuses: ['IN_PROGRESS', 'COMPLETED'],
+      })
+      .getRawMany<{ scheduleId: string }>();
+    const finishedIds = new Set(finishedRows.map((row) => row.scheduleId));
+    const openRows = rows.filter((row) => !finishedIds.has(row.id));
+    const withAvailability = await this.withSeatsRemaining(openRows);
     return withAvailability.filter((schedule) => schedule.seatsRemaining > 0);
   }
 
@@ -420,6 +434,7 @@ export class CabSchedulesService implements OnModuleInit {
           'CONFIRMED',
           'ASSIGNED',
           'IN_PROGRESS',
+          'COMPLETED',
         ],
       })
       .getExists();
@@ -451,6 +466,7 @@ export class CabSchedulesService implements OnModuleInit {
           'CONFIRMED',
           'ASSIGNED',
           'IN_PROGRESS',
+          'COMPLETED',
         ],
       })
       .groupBy("booking.details ->> 'specialScheduleId'")

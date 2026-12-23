@@ -5,6 +5,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { paginateMeta } from '../../common/dto/pagination.dto';
 import { BookingStatus } from '../../common/enums/booking.enum';
+import { VerifyBookingAdvanceDto } from '../payments/dto/verify-booking-advance.dto';
 
 @Controller('bookings')
 export class BookingEngineController {
@@ -28,6 +29,23 @@ export class BookingEngineController {
   @Post(':id/pay')
   pay(@CurrentUser('id') userId: string, @Param('id') id: string, @Body() dto: PayBookingDto) {
     return this.engine.pay(userId, id, dto);
+  }
+
+  @Post(':id/advance-payment/order')
+  createHotelAdvanceOrder(
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+  ) {
+    return this.engine.createHotelAdvanceOrder(userId, id);
+  }
+
+  @Post(':id/advance-payment/verify')
+  verifyHotelAdvancePayment(
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+    @Body() dto: VerifyBookingAdvanceDto,
+  ) {
+    return this.engine.verifyHotelAdvancePayment(userId, id, dto);
   }
 
   @Post(':id/accept')

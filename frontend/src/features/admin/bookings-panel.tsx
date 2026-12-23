@@ -32,16 +32,8 @@ function customerLocation(row: AdminBooking) {
   return address;
 }
 
-function vendorWindowOpen(row: AdminBooking) {
-  if (row.status !== "PENDING") return false;
-  if (row.escalatedToAdmin) return false;
-  if (!row.vendorRespondBy) return true;
-  return new Date(row.vendorRespondBy).getTime() > Date.now();
-}
-
 function nextActions(row: AdminBooking) {
   if (row.status === "PENDING") {
-    if (vendorWindowOpen(row)) return [];
     return [
       { status: "CONFIRMED", label: "Accept", tone: "primary" as const },
       { status: "CANCELLED", label: "Reject", tone: "danger" as const },
@@ -73,6 +65,7 @@ export function AdminBookingsPanel({
   const path = `/admin/bookings${qs({ bucket, category, listingId, page: String(page), limit: String(limit) })}`;
   const { rows, total, loading, error, reload, token } = useAdminList<AdminBooking>(path);
   const [busy, setBusy] = useState("");
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
     setPage(1);
@@ -81,9 +74,12 @@ export function AdminBookingsPanel({
   async function setStatus(id: string, status: string) {
     if (!token) return;
     setBusy(id);
+    setActionError("");
     try {
       await api(`/admin/bookings/${id}/status`, { method: "PATCH", token, body: JSON.stringify({ status }) });
       await reload(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not update booking status.");
     } finally {
       setBusy("");
     }
@@ -91,6 +87,7 @@ export function AdminBookingsPanel({
 
   return (
     <AdminCard className="overflow-hidden p-0">
+      {actionError ? <p className="border-b border-red-200 bg-red-50 px-4 py-2 text-xs font-medium text-red-700">{actionError}</p> : null}
       {loading ? (
         <EmptyState>Loading…</EmptyState>
       ) : error ? (

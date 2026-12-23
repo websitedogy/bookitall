@@ -47,8 +47,16 @@ export function VendorOrderAlert() {
   useEffect(() => {
     if (!token || !isVendor(user?.role)) return;
     const unlock = () => unlockOrderChime();
-    window.addEventListener("pointerdown", unlock);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        unlockOrderChime();
+        void load().catch(() => undefined);
+      }
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("touchstart", unlock, { passive: true });
     window.addEventListener("keydown", unlock);
+    document.addEventListener("visibilitychange", onVisible);
     void load().catch(() => undefined);
     const poll = window.setInterval(() => void load().catch(() => undefined), 3000);
     const tick = window.setInterval(() => setNow(Date.now()), 1000);
@@ -60,13 +68,15 @@ export function VendorOrderAlert() {
     socket.on("booking:updated", () => void load().catch(() => undefined));
     const onPushMessage = (event: MessageEvent) => {
       if (event.data?.type !== "vendor-order") return;
-      playOrderChime();
+      if (event.data?.ring) playOrderChime();
       void load().catch(() => undefined);
     };
     navigator.serviceWorker?.addEventListener("message", onPushMessage);
     return () => {
       window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("touchstart", unlock);
       window.removeEventListener("keydown", unlock);
+      document.removeEventListener("visibilitychange", onVisible);
       window.clearInterval(poll);
       window.clearInterval(tick);
       socket.disconnect();
@@ -84,12 +94,12 @@ export function VendorOrderAlert() {
     }
 
     playOrderChime();
-    beep.current = setInterval(playOrderChime, 2000);
+    beep.current = setInterval(() => playOrderChime(), 2600);
     beepTimeout.current = setTimeout(() => {
       if (beep.current) window.clearInterval(beep.current);
       beep.current = null;
       beepTimeout.current = null;
-    }, 120_000);
+    }, 180_000);
 
     return () => {
       if (beep.current) window.clearInterval(beep.current);

@@ -85,5 +85,11 @@ export type Booking = {
   completionOtp?: string | null;
   serviceStartedAt?: string | null;
   completedAt?: string | null;
-  payment?: { status: string; method: string; amount: string; reference?: string };
+  payment?: {
+    status: string;
+    method: string;
+    amount: string;
+    reference?: string;
+    gatewayPayload?: Record<string, unknown> | null;
+  };
 };

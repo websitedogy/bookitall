@@ -1,10 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, Bell, ClipboardList, LogOut, Plus } from "lucide-react";
 import { useAuth } from "@/features/auth/store";
-import { enableVendorPush } from "@/shared/lib/vendor-push";
+import { enableVendorPush, pushSupported } from "@/shared/lib/vendor-push";
+import { playOrderChime, unlockOrderChime } from "@/shared/lib/order-chime";
 import { publicEmail } from "@/shared/lib/email";
 import { isProfilePending, profileStatusOf } from "@/features/customers/lib/profile-completeness";
 import { ProfileStatusBadge } from "@/features/customers/components/profile-status-badge";
@@ -14,6 +16,7 @@ export function VendorAccount() {
   const user = useAuth((s) => s.user);
   const token = useAuth((s) => s.accessToken);
   const logout = useAuth((s) => s.logout);
+  const [alertNote, setAlertNote] = useState("");
 
   if (!user) {
     return (
@@ -80,14 +83,34 @@ export function VendorAccount() {
         <button
           type="button"
           className="inline-flex h-11 items-center justify-center gap-2 rounded-full text-sm font-medium text-[var(--primary)] ring-1 ring-[var(--border)]"
-          onClick={() => {
+          onClick={async () => {
+            unlockOrderChime();
             if (!token) return;
-            void enableVendorPush(token).catch(() => undefined);
+            if (!pushSupported()) {
+              setAlertNote("Install Book It All to your Home Screen to get alerts when closed.");
+              playOrderChime(true);
+              return;
+            }
+            setAlertNote("Enabling order alerts…");
+            try {
+              const ok = await enableVendorPush(token);
+              if (ok) {
+                playOrderChime(true);
+                setAlertNote("Order alerts are ON. You will hear a loud ring even when the app is closed.");
+              } else if (Notification.permission === "denied") {
+                setAlertNote("Notifications are blocked. Allow them in phone/browser settings.");
+              } else {
+                setAlertNote("Could not enable alerts. Please try again.");
+              }
+            } catch {
+              setAlertNote("Could not enable alerts right now. Please try again.");
+            }
           }}
         >
           <Bell className="h-4 w-4" aria-hidden />
           Turn on order alerts
         </button>
+        {alertNote ? <p className="px-2 text-center text-xs text-[var(--text-muted)]">{alertNote}</p> : null}
         <button
           type="button"
           className="inline-flex h-11 items-center justify-center gap-2 rounded-full text-sm font-medium text-[var(--text-muted)]"

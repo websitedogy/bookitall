@@ -42,6 +42,13 @@ const nextConfig: NextConfig = {
     }
     const year = "public, max-age=31536000, immutable";
     return [
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
       { source: "/categories/:path*", headers: [{ key: "Cache-Control", value: year }] },
       { source: "/banners/:path*", headers: [{ key: "Cache-Control", value: year }] },
     ];

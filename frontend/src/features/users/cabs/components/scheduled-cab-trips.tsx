@@ -19,6 +19,7 @@ type TripSchedule = {
   seatsRemaining: number;
   pricePerSeat: string;
   note: string | null;
+  status?: string;
   vehicle: {
     name: string;
     category: string;
@@ -70,7 +71,10 @@ export function ScheduledCabTrips({ partnerId, vendor, embedded = false }: { par
   const [busyId, setBusyId] = useState("");
   const [now, setNow] = useState(0);
   const upcomingTrips = trips.filter(
-    (trip) => new Date(trip.departureAt).getTime() > now,
+    (trip) =>
+      (!trip.status || trip.status === "ACTIVE") &&
+      trip.seatsRemaining > 0 &&
+      new Date(trip.departureAt).getTime() > now,
   );
   const hasRouteFilter = Boolean(pickupQuery.trim() || dropQuery.trim());
   const filteredTrips = upcomingTrips.filter(
@@ -78,8 +82,12 @@ export function ScheduledCabTrips({ partnerId, vendor, embedded = false }: { par
   );
 
   useEffect(() => {
+    const syncTimer = window.setTimeout(() => setNow(Date.now()), 0);
     const interval = window.setInterval(() => setNow(Date.now()), 15_000);
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearTimeout(syncTimer);
+      window.clearInterval(interval);
+    };
   }, []);
 
   useEffect(() => {

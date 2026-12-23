@@ -43,5 +43,5 @@ export class CabTripSchedule extends BaseEntity {
 
   @Index()
   @Column({ type: 'varchar', length: 16, default: 'OPEN' })
-  status!: 'OPEN' | 'CANCELLED';
+  status!: 'OPEN' | 'CANCELLED' | 'COMPLETED';
 }

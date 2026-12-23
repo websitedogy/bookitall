@@ -82,6 +82,7 @@ export class SpecialSchedulesService implements OnModuleInit {
           'CONFIRMED',
           'ASSIGNED',
           'IN_PROGRESS',
+          'COMPLETED',
         ],
       })
       .getRawMany<{ scheduleId: string }>();
@@ -236,6 +237,7 @@ export class SpecialSchedulesService implements OnModuleInit {
           'CONFIRMED',
           'ASSIGNED',
           'IN_PROGRESS',
+          'COMPLETED',
         ],
       })
       .getExists();

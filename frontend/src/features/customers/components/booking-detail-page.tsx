@@ -8,15 +8,17 @@ import { api, ApiError } from "@/shared/lib/api";
 import { formatIstDate, formatIstDateTime, inr } from "@/shared/lib/format";
 import type { Booking } from "@/shared/types/catalog";
 import { cn } from "@/shared/lib/cn";
-import { serviceLocationOf, vendorSeesCustomerLocation, vendorSeesCustomerPhone, customerNameOf, customerPhoneOf, serviceLabelOf, hotelStatusLabel, serviceCanCloseWithCode, CustomerCompletionCode, VendorCompletionForm } from "@/features/booking/components/bookings-list";
+import { serviceLocationOf, vendorSeesCustomerLocation, vendorSeesCustomerPhone, customerNameOf, customerPhoneOf, serviceLabelOf, titleOf, hotelStatusLabel, serviceCanCloseWithCode, CustomerCompletionCode, VendorCompletionForm } from "@/features/booking/components/bookings-list";
 import { VendorRejectPanel } from "@/features/vendors/my-orders/vendor-reject-panel";
 import { emptyPayment, PaymentFields, paymentPayload } from "@/features/cart/payment-fields";
+import { openRazorpayCheckout, type RazorpayOrder } from "@/shared/lib/razorpay-checkout";
 
 export function BookingDetailPage({ id }: { id: string }) {
   const router = useRouter();
   const ready = useAuthHydrated();
   const token = useAuth((s) => s.accessToken);
-  const userId = useAuth((s) => s.user?.id);
+  const user = useAuth((s) => s.user);
+  const userId = user?.id;
   const [booking, setBooking] = useState<Booking | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -60,6 +62,37 @@ export function BookingDetailPage({ id }: { id: string }) {
       setBooking(res.data ?? booking);
     } catch (err) {
       setError(err instanceof ApiError || err instanceof Error ? err.message : "Could not confirm booking");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function payHotelAdvance() {
+    if (!token || !booking) return;
+    setBusy(true);
+    setError("");
+    try {
+      const order = await api<RazorpayOrder>(`/bookings/${booking.id}/advance-payment/order`, {
+        method: "POST",
+        token,
+      });
+      if (!order.data?.keyId || !order.data.orderId) {
+        throw new Error("Could not start hotel advance payment.");
+      }
+      const response = await openRazorpayCheckout(order.data, {
+        name: user?.fullName ?? undefined,
+        email: user?.email ?? undefined,
+        phone: user?.phone,
+        description: `Hotel advance · ${titleOf(booking)}`,
+      });
+      const verified = await api<Booking>(`/bookings/${booking.id}/advance-payment/verify`, {
+        method: "POST",
+        token,
+        body: JSON.stringify(response),
+      });
+      setBooking(verified.data ?? booking);
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Could not pay hotel advance");
     } finally {
       setBusy(false);
     }
@@ -189,7 +222,10 @@ export function BookingDetailPage({ id }: { id: string }) {
           ) : null}
           {booking.details?.guests ? <Row label="Members" value={String(booking.details.guests)} /> : null}
           {Number(booking.details?.advancePayment) > 0 ? (
-            <Row label="Advance payment" value={inr(Number(booking.details.advancePayment))} />
+            <Row
+              label="Advance required"
+              value={inr(Math.min(Number(booking.details.advancePayment), Number(booking.total)))}
+            />
           ) : null}
           {booking.details?.children != null ? (
             <Row label="Children" value={Number(booking.details.children) > 0 ? String(booking.details.children) : "None"} />
@@ -233,18 +269,44 @@ export function BookingDetailPage({ id }: { id: string }) {
           {booking.status === "CANCELLED" && booking.cancellationReason ? (
             <Row label="Reject reason" value={booking.cancellationReason.replace(/^Rejected by (vendor|admin):\s*/i, "")} />
           ) : null}
+          {isHotel && booking.payment?.status === "SUCCESS" && Number(booking.details?.advancePayment) > 0 ? (
+            <>
+              <Row label="Advance paid" value={inr(Number(booking.payment.amount))} />
+              <Row
+                label="Balance due at hotel"
+                value={inr(Math.max(0, Number(booking.total) - Number(booking.payment.amount)))}
+              />
+            </>
+          ) : null}
           {booking.payment?.status ? (
             <Row
               label="Payment"
               value={[
                 booking.payment.method === "CASH" ? "Cash on delivery" : booking.payment.method,
-                booking.payment.status,
+                booking.payment.status === "REFUNDED" && booking.payment.gatewayPayload?.refundStatus === "pending"
+                  ? "REFUND PROCESSING"
+                  : booking.payment.status,
               ].filter(Boolean).join(" · ")}
             />
           ) : null}
         </dl>
         {error ? <p className="mt-4 text-sm text-[var(--error)]">{error}</p> : null}
         {canPay ? (
+          isHotel && Number(booking.details?.advancePayment) > 0 ? (
+            <div className="mt-5">
+              <p className="rounded-2xl bg-[var(--background-blue)] px-3 py-3 text-sm text-[var(--text-muted)]">
+                Pay the vendor-required advance of {inr(Math.min(Number(booking.details.advancePayment), Number(booking.total)))} with Razorpay. The remaining balance is due at the hotel.
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void payHotelAdvance()}
+                className="mt-4 inline-flex h-12 w-full items-center justify-center rounded-full bg-[var(--primary)] text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {busy ? "Processing advance…" : `Pay hotel advance · ${inr(Math.min(Number(booking.details.advancePayment), Number(booking.total)))}`}
+              </button>
+            </div>
+          ) : (
           <div className="mt-5">
             <PaymentFields draft={draft} />
             <button
@@ -256,6 +318,7 @@ export function BookingDetailPage({ id }: { id: string }) {
               {busy ? "Confirming…" : "Confirm cash on delivery"}
             </button>
           </div>
+          )
         ) : null}
         {vendorCanDecide ? (
           rejecting ? (

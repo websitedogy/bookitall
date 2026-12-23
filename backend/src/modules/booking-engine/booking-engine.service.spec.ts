@@ -67,15 +67,78 @@ function createSubject() {
     }),
   };
 
+  const cabSchedules = {
+    findOne: jest.fn().mockResolvedValue(null),
+    update: jest.fn().mockResolvedValue({}),
+  };
+
+  const cabRequests = {
+    findOne: jest.fn().mockResolvedValue(null),
+    createQueryBuilder: jest.fn(() => ({
+      select: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getRawOne: jest.fn().mockResolvedValue({ seats: '0' }),
+    })),
+  };
+
+  const goodsSchedules = {
+    findOne: jest.fn().mockResolvedValue(null),
+    update: jest.fn().mockResolvedValue({}),
+  };
+
+  const vendorListingRows = {
+    createQueryBuilder: jest.fn(() => ({
+      select: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue({ id: 'listing-cab-1' }),
+    })),
+  };
+
+  const dataSource = {
+    transaction: jest.fn(async (fn: (manager: unknown) => Promise<unknown>) =>
+      fn({
+        getRepository: jest.fn((entity: unknown) => {
+          const name = (entity as { name?: string })?.name;
+          return name === 'BookingStatusHistory' ? historyRepo : bookingsRepo;
+        }),
+      }),
+    ),
+  };
+
+  const payments = {
+    createForBooking: jest.fn().mockResolvedValue({}),
+    findLatest: jest.fn().mockResolvedValue(null),
+    refund: jest.fn().mockResolvedValue(null),
+    createRazorpayAdvanceOrder: jest.fn().mockResolvedValue({
+      keyId: 'rzp_test_key',
+      orderId: 'order-1',
+      amount: 25000,
+      currency: 'INR',
+    }),
+    verifyRazorpayAdvancePayment: jest
+      .fn()
+      .mockResolvedValue({ amount: '250.00' }),
+  };
+
+  const wallet = {
+    creditsPerOrderForBooking: jest.fn().mockResolvedValue(0),
+    serviceTypeForBooking: jest.fn().mockReturnValue('cab'),
+    debitCreditsForOrder: jest.fn().mockResolvedValue(undefined),
+    creditPending: jest.fn().mockResolvedValue(undefined),
+    releasePendingToAvailable: jest.fn().mockResolvedValue(undefined),
+  };
+
   const service = new BookingEngineService(
     bookingsRepo as never,
     historyRepo as never,
     {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
+    cabSchedules as never,
+    cabRequests as never,
+    goodsSchedules as never,
+    vendorListingRows as never,
+    dataSource as never,
     locks as never,
     hotels as never,
     tours as never,
@@ -87,9 +150,10 @@ function createSubject() {
         commissionAmount: Number((subtotal * 0.1).toFixed(2)),
         partnerAmount: Number((subtotal * 0.9).toFixed(2)),
       })),
+      record: jest.fn().mockResolvedValue(undefined),
     } as never,
-    {} as never,
-    { createForBooking: jest.fn().mockResolvedValue({}) } as never,
+    wallet as never,
+    payments as never,
     { create: jest.fn().mockResolvedValue({}), notifyAdmins: jest.fn().mockResolvedValue({}), pushToUser: jest.fn().mockResolvedValue({}) } as never,
     { emitToUser: jest.fn(), emitToRole: jest.fn() } as never,
     vendorListings as never,
@@ -101,16 +165,59 @@ function createSubject() {
   return {
     service,
     bookingsRepo,
+    cabSchedules,
+    goodsSchedules,
     hotels,
     tours,
     homeServices,
     vendorListings,
+    payments,
   };
 }
 
 describe('BookingEngineService', () => {
   const checkIn = futureDay(2);
   const checkOut = futureDay(4);
+
+  describe('Hotel advance payments', () => {
+    it('uses the configured advance and caps it at the booking total', async () => {
+      const { service, bookingsRepo, payments } = createSubject();
+      bookingsRepo.findOne.mockResolvedValue({
+        id: 'hotel-booking-1',
+        customerId: 'cust-1',
+        bookingNumber: 'BIA-123',
+        type: BookingType.HOTEL,
+        status: BookingStatus.AWAITING_PAYMENT,
+        total: '250.00',
+        details: { advancePayment: 300 },
+      });
+
+      await service.createHotelAdvanceOrder('cust-1', 'hotel-booking-1');
+
+      expect(payments.createRazorpayAdvanceOrder).toHaveBeenCalledWith(
+        'hotel-booking-1',
+        250,
+        'BIA-123',
+      );
+    });
+
+    it('does not create an advance order for another customer booking', async () => {
+      const { service, bookingsRepo, payments } = createSubject();
+      bookingsRepo.findOne.mockResolvedValue({
+        id: 'hotel-booking-1',
+        customerId: 'another-customer',
+        type: BookingType.HOTEL,
+        status: BookingStatus.AWAITING_PAYMENT,
+        total: '250.00',
+        details: { advancePayment: 100 },
+      });
+
+      await expect(
+        service.createHotelAdvanceOrder('cust-1', 'hotel-booking-1'),
+      ).rejects.toThrow();
+      expect(payments.createRazorpayAdvanceOrder).not.toHaveBeenCalled();
+    });
+  });
 
   describe('Hotel occupancy and room inventory limits', () => {
     it('rejects 20 or 30 persons when vendor configured maxGuests = 2 per room', async () => {
@@ -583,6 +690,94 @@ describe('BookingEngineService', () => {
         const view = await service.getForUser('booking-driver-1', 'cust-1', UserRole.CUSTOMER);
         expect(view.details?.driverPhone).toBe('9123456780');
       }
+    });
+  });
+
+  describe('Tourism admin decisions & Scheduled cab completion', () => {
+    it('allows admin to accept or reject a pending tour booking immediately', async () => {
+      const { service, bookingsRepo } = createSubject();
+      const pendingTour = {
+        id: 'tour-booking-1',
+        bookingNumber: 'BIA-TOUR-01',
+        type: BookingType.TOUR,
+        status: BookingStatus.PENDING,
+        customerId: 'cust-1',
+        partnerId: 'partner-1',
+        assigneeId: null,
+        escalatedToAdmin: false,
+        vendorRespondBy: new Date(Date.now() + 300_000),
+        createdAt: new Date(),
+        completionOtp: null,
+        details: { listingCategory: 'tours', tourName: 'Araku Trip' },
+      };
+
+      bookingsRepo.findOne.mockResolvedValue(pendingTour);
+      const accepted = await service.acceptOrder('admin-1', UserRole.SUPER_ADMIN, pendingTour.id);
+      expect(accepted.status).toBe(BookingStatus.CONFIRMED);
+
+      pendingTour.status = BookingStatus.PENDING;
+      const rejected = await service.rejectOrder('admin-1', UserRole.SUPER_ADMIN, pendingTour.id);
+      expect(rejected.status).toBe(BookingStatus.CANCELLED);
+    });
+
+    it('closes scheduled cab trip on completion and rejects re-booking a completed trip', async () => {
+      const { service, bookingsRepo, cabSchedules } = createSubject();
+      const scheduledBooking = {
+        id: 'cab-sched-booking-1',
+        bookingNumber: 'BIA-CAB-01',
+        type: BookingType.CAB,
+        status: BookingStatus.IN_PROGRESS,
+        customerId: 'cust-1',
+        partnerId: 'partner-1',
+        assigneeId: null,
+        subtotal: '450.00',
+        vendorCreditsCharged: 0,
+        details: {
+          specialScheduleId: 'sched-1',
+          specialScheduleType: 'cabs',
+          seatsRequested: 1,
+        },
+      };
+
+      bookingsRepo.findOne.mockResolvedValue(scheduledBooking);
+      const completed = await service.completeService('partner-1', UserRole.PARTNER, scheduledBooking.id);
+      expect(completed.status).toBe(BookingStatus.COMPLETED);
+      expect(cabSchedules.update).toHaveBeenCalledWith(
+        { id: 'sched-1', status: 'OPEN' },
+        { status: 'COMPLETED' },
+      );
+
+      cabSchedules.findOne.mockResolvedValue({
+        id: 'sched-1',
+        partnerId: 'partner-1',
+        vehicleId: 'veh-1',
+        fromPlace: 'Khammam',
+        toPlace: 'Hyderabad',
+        departureAt: new Date(Date.now() + 86_400_000),
+        seatsOffered: 4,
+        pricePerSeat: '450.00',
+        status: 'OPEN',
+        vehicle: { id: 'veh-1', name: 'Swift', isActive: true, deletedAt: null },
+      });
+      bookingsRepo.createQueryBuilder.mockImplementation(() => ({
+        select: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({ id: 'cab-sched-booking-1', status: BookingStatus.COMPLETED }),
+        getRawOne: jest.fn().mockResolvedValue({ seats: '1' }),
+      }));
+
+      await expect(
+        service.create('cust-2', {
+          type: BookingType.CAB,
+          details: {
+            specialScheduleId: 'sched-1',
+            specialScheduleType: 'cabs',
+            seatsRequested: 1,
+          },
+        }),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

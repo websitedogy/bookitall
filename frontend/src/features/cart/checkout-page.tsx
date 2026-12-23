@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Wallet } from "lucide-react";
+import { CreditCard, Wallet } from "lucide-react";
 import { useAuth, useAuthHydrated } from "@/features/auth/store";
 import { api, ApiError } from "@/shared/lib/api";
 import { cn } from "@/shared/lib/cn";
@@ -14,6 +14,8 @@ import { useCart } from "./store";
 import { cartTotals, lineSubtotal, nightsBetween } from "./pricing";
 import { saveLastOrder, toCheckoutItems, type CheckoutResult } from "./checkout-payload";
 import { emptyPayment, PaymentFields, paymentPayload } from "./payment-fields";
+import { openRazorpayCheckout, type RazorpayOrder } from "@/shared/lib/razorpay-checkout";
+import type { Booking } from "@/shared/types/catalog";
 
 type Quote = { subtotal: number; tax: number; total: number; currency: string };
 
@@ -32,18 +34,29 @@ export function CheckoutPage() {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [advanceBookingId, setAdvanceBookingId] = useState("");
+  const totals = quote ?? localTotals;
 
   const hotelCheckout = items.length > 0 && items.every((item) => ["hotels", "homestay", "homestays"].includes(item.categoryId));
+  const advancePayment = hotelCheckout && items.length === 1
+    ? Math.min(Math.max(0, Number(items[0].advancePayment) || 0), totals.total)
+    : 0;
   const payMethods = [
-    {
+    ...(advancePayment > 0
+      ? [{
+        id: "RAZORPAY",
+        label: "Pay hotel advance now",
+        hint: `Pay ${inr(advancePayment)} securely with Razorpay`,
+        icon: CreditCard,
+      }]
+      : [{
       id: "CASH" as const,
       label: "Cash on delivery",
       hint: hotelCheckout ? "Pay cash at the hotel" : "Pay cash after service",
       icon: Wallet,
-    },
+      }]),
   ];
   const guest = items.find((item) => item.guestName?.trim() || item.guestPhone?.trim());
-  const totals = quote ?? localTotals;
   const needsAddress = items.some((item) => !["hotels", "homestay", "homestays", "tours"].includes(item.categoryId));
   const stayLocation = items.find(
     (item) => ["hotels", "homestay", "homestays", "tours"].includes(item.categoryId) && (item.address || item.customerLat != null),
@@ -112,6 +125,71 @@ export function CheckoutPage() {
     setBusy(true);
     setError("");
     try {
+      if (items.some((item) => Number(item.advancePayment) > 0)) {
+        if (!hotelCheckout || items.length !== 1 || advancePayment <= 0) {
+          throw new Error("Please book one hotel at a time when an advance payment is required.");
+        }
+        let bookingId = advanceBookingId;
+        if (!bookingId) {
+          const created = await api<CheckoutResult>("/bookings/checkout", {
+            method: "POST",
+            token,
+            body: JSON.stringify({
+              items: toCheckoutItems(items, address.trim()),
+              address: address.trim(),
+              customerName: items.find((item) => item.guestName?.trim())?.guestName?.trim() || user?.fullName,
+              customerPhone: items.find((item) => item.guestPhone?.trim())?.guestPhone?.trim() || user?.phone,
+              pay: false,
+            }),
+          });
+          bookingId = created.data?.bookings[0]?.id ?? "";
+          if (!bookingId) throw new Error("Could not create the hotel booking.");
+          setAdvanceBookingId(bookingId);
+        }
+        const orderResponse = await api<RazorpayOrder>(`/bookings/${bookingId}/advance-payment/order`, {
+          method: "POST",
+          token,
+        });
+        if (!orderResponse.data?.keyId || !orderResponse.data.orderId) {
+          throw new Error("Could not start hotel advance payment.");
+        }
+        const paymentResponse = await openRazorpayCheckout(orderResponse.data, {
+          name: user?.fullName,
+          email: user?.email ?? undefined,
+          phone: user?.phone,
+          description: `Hotel advance · ${items[0].title}`,
+        });
+        const verified = await api<Booking>(`/bookings/${bookingId}/advance-payment/verify`, {
+          method: "POST",
+          token,
+          body: JSON.stringify(paymentResponse),
+        });
+        if (!verified.data) throw new Error("Payment was received but booking confirmation could not be loaded.");
+        if (["CANCELLED", "REFUNDED"].includes(verified.data.status)) {
+          clear();
+          router.push(`/my-bookings/${verified.data.id}`);
+          return;
+        }
+        saveLastOrder({
+          bookings: [{
+            id: verified.data.id,
+            bookingNumber: verified.data.bookingNumber,
+            status: verified.data.status,
+            total: verified.data.total,
+            type: verified.data.type,
+            details: verified.data.details,
+          }],
+          total: Number(verified.data.total),
+          paid: true,
+          currency: "INR",
+          method: "RAZORPAY",
+          payAfterService: false,
+        });
+        clear();
+        router.push("/checkout/success");
+        return;
+      }
+
       const result = await api<CheckoutResult>("/bookings/checkout", {
         method: "POST",
         token,
@@ -151,7 +229,9 @@ export function CheckoutPage() {
     );
   }
 
-  const payLabel = busy ? "Placing booking…" : "Place booking";
+  const payLabel = busy
+    ? advancePayment > 0 ? "Processing advance…" : "Placing booking…"
+    : advancePayment > 0 ? `Pay advance · ${inr(advancePayment)}` : "Place booking";
 
   return (
     <form onSubmit={onSubmit} className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[1.35fr_0.85fr]">
@@ -242,7 +322,13 @@ export function CheckoutPage() {
               );
             })}
           </ul>
-          <PaymentFields draft={draft} />
+          {advancePayment > 0 ? (
+            <p className="mt-4 rounded-2xl bg-[var(--background-blue)] px-3 py-3 text-sm text-[var(--text-muted)]">
+              Pay the vendor-required advance now. The remaining balance is due at the hotel.
+            </p>
+          ) : (
+            <PaymentFields draft={draft} />
+          )}
         </section>
       </div>
 
@@ -280,9 +366,15 @@ export function CheckoutPage() {
             <dd>{inr(totals.tax)}</dd>
           </div>
           <div className="flex justify-between font-semibold">
-            <dt>To pay on delivery</dt>
-            <dd>{inr(totals.total)}</dd>
+            <dt>{advancePayment > 0 ? "Pay advance now" : "To pay at the hotel"}</dt>
+            <dd>{inr(advancePayment > 0 ? advancePayment : totals.total)}</dd>
           </div>
+          {advancePayment > 0 ? (
+            <div className="flex justify-between">
+              <dt className="text-[var(--text-muted)]">Balance due at hotel</dt>
+              <dd>{inr(Math.max(0, totals.total - advancePayment))}</dd>
+            </div>
+          ) : null}
         </dl>
         {error ? <p className="mt-3 text-sm text-[var(--error)]">{error}</p> : null}
         <button
@@ -293,8 +385,10 @@ export function CheckoutPage() {
           {payLabel}
         </button>
         <p className="mt-3 text-center text-xs text-[var(--text-muted)]">
-          {hotelCheckout
-            ? "Pay cash at the hotel. The booking is confirmed now."
+          {advancePayment > 0
+            ? "Booking is confirmed after Razorpay verifies your advance payment."
+            : hotelCheckout
+              ? "Pay cash at the hotel. The booking is confirmed now."
             : "Cash on delivery — no money is collected now."}
         </p>
       </aside>

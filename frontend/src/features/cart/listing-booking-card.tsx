@@ -181,7 +181,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
       priceUnit: listing.priceUnit || "",
       quantity: isHotel ? effectiveRoomsCount : 1,
       scheduledAt: isHotel ? undefined : when,
-      address: isHotel ? extras?.address || exactAddress() : isTour ? undefined : exactAddress(),
+      address: isHotel || isTour ? extras?.address || exactAddress() || undefined : exactAddress(),
       notes: [
         selectedRoom ? `${selectedRoom.name} · ${effectiveRoomsCount} room${effectiveRoomsCount === 1 ? "" : "s"} · max ${selectedRoom.guests} persons/room` : "",
         selectedService ? `Selected service: ${selectedService}` : "",

@@ -13,7 +13,7 @@ import { VendorListingsService } from '../vendor-listings/vendor-listings.servic
 import { SupportTicket } from './entities/support-ticket.entity';
 import { SupportMessage } from './entities/support-message.entity';
 import { UserRole, UserStatus, VerificationStatus, isPanelRole } from '../../common/enums/user-role.enum';
-import { BookingStatus } from '../../common/enums/booking.enum';
+import { BookingStatus, BookingType } from '../../common/enums/booking.enum';
 import { VendorCreditService } from '../../common/enums/vendor-credit-service.enum';
 import { PaymentStatus, PayoutStatus } from '../../common/enums/finance.enum';
 import { SupportMessageSender, SupportTicketStatus } from '../../common/enums/support.enum';
@@ -708,6 +708,13 @@ export class AdminService {
 
   private applyBookingCategory(qb: SelectQueryBuilder<Booking>, category?: string) {
     if (!category || category === 'all') return;
+    if (category === 'tours') {
+      qb.andWhere(
+        `(b.details->>'listingCategory' = :cat OR b.details->>'category' = :cat OR b.type = :tourType)`,
+        { cat: category, tourType: BookingType.TOUR },
+      );
+      return;
+    }
     qb.andWhere(`(b.details->>'listingCategory' = :cat OR b.details->>'category' = :cat)`, { cat: category });
   }
 

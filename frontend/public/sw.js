@@ -1,12 +1,20 @@
-const CACHE = "bookitall-shell-v6";
+const CACHE = "bookitall-shell-v7";
 const OFFLINE_URL = "/offline.html";
+const ORDER_SOUND_URL = "/sounds/order-alert.wav";
 
 let ringToken = 0;
-let replacingNotice = false;
-let activeTag = "";
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll([OFFLINE_URL, "/icons/icon-192.png"])));
+  event.waitUntil(
+    caches.open(CACHE).then(async (cache) => {
+      await cache.addAll([OFFLINE_URL, "/icons/icon-192.png"]);
+      try {
+        await cache.add(ORDER_SOUND_URL);
+      } catch {
+        // Sound cache is optional; install should still succeed.
+      }
+    }),
+  );
   self.skipWaiting();
 });
 
@@ -39,7 +47,6 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 self.addEventListener("notificationclose", () => {
-  if (replacingNotice) return;
   ringToken += 1;
 });
 
@@ -60,30 +67,35 @@ async function showVendorPush(event) {
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   windows.forEach((client) => client.postMessage({ type: "vendor-order", ...data }));
 
-  if (appIsOpen(windows)) return;
+  // Only suppress the OS notification when the vendor is actively looking at the app.
+  // Any hidden, minimized, locked, or undefined-focus tab MUST show a real OS notification
+  // so Android/iOS play sound and Chrome does not fall back to a silent background message.
+  if (appIsStrictlyFocused(windows)) return;
 
   const token = ++ringToken;
-  const rings = data.ring ? 10 : 1;
-  for (let i = 0; i < rings; i += 1) {
+  await notifyOnce(data, data.tag || `vendor-order-${Date.now()}`);
+
+  if (data.ring) {
+    // One clean follow-up wake inside this push event; the backend scheduler
+    // sends additional high-urgency pushes while the booking stays pending.
+    await wait(10_000);
     if (token !== ringToken) return;
-    if (i > 0 && (await appIsOpenNow())) return;
-    await notifyOnce(data, i);
-    if (i < rings - 1) await wait(3000);
+    if (await appIsStrictlyFocusedNow()) return;
+    await notifyOnce(data, `${data.tag || "vendor-order"}-retry`);
   }
 }
 
-function appIsOpen(windows) {
-  return windows.some((client) => client.visibilityState === "visible" && client.focused !== false);
+function appIsStrictlyFocused(windows) {
+  return windows.some((client) => client.visibilityState === "visible" && client.focused === true);
 }
 
-async function appIsOpenNow() {
+async function appIsStrictlyFocusedNow() {
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  return appIsOpen(windows);
+  return appIsStrictlyFocused(windows);
 }
 
-async function notifyOnce(data, index) {
+async function notifyOnce(data, tag) {
   const title = data.title || "New order";
-  const tag = `${data.tag || "vendor-order"}-${index}`;
   const options = {
     body: data.body || "Open Book It All to accept the order",
     icon: "/icons/icon-192.png",
@@ -92,25 +104,21 @@ async function notifyOnce(data, index) {
     tag,
     renotify: true,
     requireInteraction: true,
-    vibrate: [500, 150, 500, 150, 500, 150, 800],
+    vibrate: [500, 150, 500, 150, 500, 150, 900],
+    sound: ORDER_SOUND_URL,
     silent: false,
     timestamp: Date.now(),
   };
-  replacingNotice = true;
   try {
-    if (activeTag) {
-      const previous = await self.registration.getNotifications({ tag: activeTag });
-      previous.forEach((notice) => notice.close());
-    }
-    activeTag = tag;
     await self.registration.showNotification(title, options);
   } catch {
-    delete options.renotify;
-    await self.registration.showNotification(title, options);
-  } finally {
-    setTimeout(() => {
-      replacingNotice = false;
-    }, 800);
+    delete options.sound;
+    try {
+      await self.registration.showNotification(title, options);
+    } catch {
+      delete options.renotify;
+      await self.registration.showNotification(title, options);
+    }
   }
 }
 

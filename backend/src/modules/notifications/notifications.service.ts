@@ -133,15 +133,19 @@ export class NotificationsService {
           await webpush.sendNotification(
             { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
             body,
-            { TTL: 600, urgency: 'high' },
+            { TTL: payload.ring ? 300 : 600, urgency: 'high' },
           );
         } catch (error) {
           const status = this.pushStatus(error);
-          if (status === 404 || status === 410) {
+          const detail = this.pushBody(error);
+          if (status === 404 || status === 410 || (status === 403 && detail.includes('VapidPkHashMismatch'))) {
             await this.pushes.delete(row.id);
+            this.logger.warn(`Removed stale push subscription ${row.id} for ${userId} (HTTP ${status})`);
             return;
           }
-          this.logger.warn(`Push failed for ${userId}: ${error instanceof Error ? error.message : 'unknown'}`);
+          this.logger.warn(
+            `Push failed for ${userId} (HTTP ${status || 'err'}): ${error instanceof Error ? error.message : 'unknown'}${detail ? ` — ${detail}` : ''}`,
+          );
         }
       }),
     );
@@ -189,5 +193,12 @@ export class NotificationsService {
       return Number((error as { statusCode: number }).statusCode);
     }
     return 0;
+  }
+
+  private pushBody(error: unknown) {
+    if (error && typeof error === 'object' && 'body' in error) {
+      return String((error as { body?: unknown }).body ?? '').slice(0, 200);
+    }
+    return '';
   }
 }

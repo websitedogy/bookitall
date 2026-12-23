@@ -6,6 +6,7 @@ import { Bell } from "lucide-react";
 import { useAuth, isPanelRole } from "@/features/auth/store";
 import { api } from "@/shared/lib/api";
 import { enableVendorPush, isStandaloneApp, pushSupported, subscribeVendorPush } from "@/shared/lib/vendor-push";
+import { playOrderChime, unlockOrderChime } from "@/shared/lib/order-chime";
 
 function isVendor(role?: string) {
   return role === "PARTNER" || role === "DRIVER" || role === "TECHNICIAN";
@@ -27,8 +28,11 @@ export function VendorOrderPush() {
   const [mode, setMode] = useState<"off" | "need" | "denied" | "install">("off");
   const [busy, setBusy] = useState(false);
 
+  const needsListingCheck = user?.role === "PARTNER";
+  const eligible = vendor && (!needsListingCheck || listed);
+
   useEffect(() => {
-    if (!token || !vendor) {
+    if (!token || !vendor || !needsListingCheck) {
       setListed(false);
       return;
     }
@@ -43,10 +47,18 @@ export function VendorOrderPush() {
     return () => {
       cancelled = true;
     };
-  }, [token, vendor, pathname]);
+  }, [token, vendor, needsListingCheck, pathname]);
+
+  // Always keep granted push subscriptions synced for any vendor role (including
+  // DRIVER / TECHNICIAN or partners before listings finish loading).
+  useEffect(() => {
+    if (!token || !vendor || isPanelRole(user?.role)) return;
+    if (!pushSupported() || Notification.permission !== "granted") return;
+    void subscribeVendorPush(token).catch(() => undefined);
+  }, [token, vendor, user?.role]);
 
   useEffect(() => {
-    if (!token || !vendor || !listed || isPanelRole(user?.role)) {
+    if (!token || !vendor || !eligible || isPanelRole(user?.role)) {
       setMode("off");
       return;
     }
@@ -65,12 +77,12 @@ export function VendorOrderPush() {
       return;
     }
     setMode(isIos() && !isStandaloneApp() ? "install" : "need");
-  }, [token, user, vendor, listed]);
+  }, [token, user, vendor, eligible]);
 
   if (
     mode === "off" ||
     !vendor ||
-    !listed ||
+    !eligible ||
     registering ||
     pathname.startsWith("/login") ||
     pathname.startsWith("/register") ||
@@ -81,9 +93,11 @@ export function VendorOrderPush() {
 
   async function turnOn() {
     if (!token) return;
+    unlockOrderChime();
     setBusy(true);
     try {
       const ok = await enableVendorPush(token);
+      if (ok) playOrderChime(true);
       setMode(ok ? "off" : Notification.permission === "denied" ? "denied" : "need");
     } catch {
       setMode("need");
