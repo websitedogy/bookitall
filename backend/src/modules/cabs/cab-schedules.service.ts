@@ -58,6 +58,7 @@ export class CabSchedulesService implements OnModuleInit {
         from_place varchar(160) NOT NULL,
         to_place varchar(160) NOT NULL,
         departure_at timestamptz NOT NULL,
+        arrival_at timestamptz,
         seats_offered integer NOT NULL,
         price_per_seat decimal(10, 2) NOT NULL,
         note varchar(500),
@@ -78,6 +79,9 @@ export class CabSchedulesService implements OnModuleInit {
         updated_at timestamptz NOT NULL DEFAULT now()
       )
     `);
+    await this.dataSource.query(
+      `ALTER TABLE cab_trip_schedules ADD COLUMN IF NOT EXISTS arrival_at timestamptz`,
+    );
     await this.dataSource.query(
       `CREATE INDEX IF NOT EXISTS idx_cab_trip_schedules_partner_id ON cab_trip_schedules (partner_id)`,
     );

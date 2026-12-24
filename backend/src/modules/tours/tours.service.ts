@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Tour } from './entities/tour.entity';
@@ -54,8 +54,12 @@ export class UpsertTourDto {
 }
 
 @Injectable()
-export class ToursService {
+export class ToursService implements OnModuleInit {
   constructor(@InjectRepository(Tour) private readonly tours: Repository<Tour>) {}
+
+  async onModuleInit() {
+    await this.tours.query(`ALTER TABLE tours ADD COLUMN IF NOT EXISTS duration_hours integer`);
+  }
 
   async search(query: SearchTourDto) {
     const qb = this.tours.createQueryBuilder('tour').where('tour.isActive = true').andWhere('tour.deletedAt IS NULL');

@@ -51,7 +51,7 @@ export class AuthService {
       role,
       partnerType: dto.partnerType ?? null,
       businessName: dto.businessName ?? null,
-      status: UserStatus.ACTIVE,
+      status: role === UserRole.CUSTOMER ? UserStatus.ACTIVE : UserStatus.PENDING_VERIFICATION,
     });
     await this.wallet.ensureWallet(user.id);
     return this.issueTokens(user.id, user.email, user.role);

@@ -16,7 +16,7 @@ export function TourDetailScreen({ tour }: { tour: Tour }) {
         <p className="mt-3 text-lg leading-8">{tour.description}</p>
         <p className="mt-4 font-medium">{inr(tour.pricePerPerson)} per person · {duration}</p>
         <ul className="mt-8 space-y-2">
-          {tour.itinerary.map((item) => (
+          {(tour.itinerary ?? []).map((item) => (
             <li key={item} className="rounded-2xl bg-[var(--paper)] px-4 py-3">
               {item}
             </li>

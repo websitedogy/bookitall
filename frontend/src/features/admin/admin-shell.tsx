@@ -187,12 +187,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
     );
   }
 
-  const initials = user.fullName
+  const initials = (user.fullName || user.email || "Admin")
     .split(" ")
+    .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0])
     .join("")
-    .toUpperCase();
+    .toUpperCase() || "A";
 
   const brand = (
     <Link href="/admin" className="flex items-center gap-3" onClick={() => setOpen(false)}>

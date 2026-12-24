@@ -367,8 +367,11 @@ export class VendorListingsService {
           throw new BadRequestException(`Please fill in ${name}`);
         }
       }
-      if (spec.required.includes('price') && (!fields.price || Number(fields.price) <= 0)) {
-        throw new BadRequestException('Please enter a valid price');
+      if (spec.required.includes('price')) {
+        const parsedPrice = this.parseAmount(fields.price);
+        if (parsedPrice == null || parsedPrice <= 0) {
+          throw new BadRequestException('Please enter a valid price');
+        }
       }
     }
     if (fields.mobileNumber && !/^\d{10}$/.test(fields.mobileNumber.replace(/\s/g, ''))) {

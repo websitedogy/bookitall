@@ -58,12 +58,13 @@ export function AdminTopbar({ user }: { user: AuthUser }) {
   const [passwordOpen, setPasswordOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  const initials = user.fullName
+  const initials = (user.fullName || user.email || "Admin")
     .split(" ")
+    .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0])
     .join("")
-    .toUpperCase();
+    .toUpperCase() || "A";
 
   const signOut = useCallback(async () => {
     try {

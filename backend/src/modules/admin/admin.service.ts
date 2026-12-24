@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, In, Not, Repository, SelectQueryBuilder } from 'typeorm';
 import { User } from '../users/entities/user.entity';
@@ -80,7 +80,7 @@ type OrderCounts = {
 };
 
 @Injectable()
-export class AdminService {
+export class AdminService implements OnModuleInit {
   constructor(
     private readonly users: UsersService,
     @InjectRepository(User) private readonly userRepo: Repository<User>,
@@ -99,6 +99,21 @@ export class AdminService {
     private readonly platformServices: PlatformServicesService,
     private readonly wallets: WalletService,
   ) {}
+
+  async onModuleInit() {
+    await this.userRepo.query(`
+      CREATE TABLE IF NOT EXISTS sub_editor_permissions (
+        user_id uuid PRIMARY KEY,
+        permissions jsonb NOT NULL DEFAULT '{}'::jsonb
+      )
+    `);
+    await this.userRepo.query(`
+      CREATE TABLE IF NOT EXISTS sub_editor_profiles (
+        user_id uuid PRIMARY KEY,
+        contact_phone varchar(20) NOT NULL
+      )
+    `);
+  }
 
   async dashboard() {
     const now = new Date();
@@ -237,9 +252,12 @@ export class AdminService {
         q: `%${query.q}%`,
       });
     }
-    qb.orderBy('user.createdAt', 'DESC')
-      .skip((query.page - 1) * query.limit)
-      .take(query.limit);
+    if (query.bucket) {
+      qb.orderBy('user.updatedAt', 'DESC').addOrderBy('user.createdAt', 'DESC');
+    } else {
+      qb.orderBy('user.createdAt', 'DESC');
+    }
+    qb.skip((query.page - 1) * query.limit).take(query.limit);
     const [data, total] = await qb.getManyAndCount();
     const ids = data.map((u) => u.id);
     const creditBalances = await this.wallets.creditBalances(ids);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/shared/lib/api";
 import { useAdminAuth } from "@/features/auth/store";
 import { AdminCard, AdminHeader } from "@/features/admin/admin-shell";
@@ -11,7 +11,15 @@ import { qs, rowLimit, useAdminList } from "@/features/admin/use-admin-list";
 import type { AdminListing } from "@/features/admin/types";
 import { SERVICE_NAV } from "@/features/home/service-nav";
 
+const STATUS_TABS = [
+  { id: "PENDING", label: "Pending" },
+  { id: "ACCEPTED", label: "Accepted" },
+  { id: "REJECTED", label: "Rejected" },
+  { id: "all", label: "All" },
+];
+
 export default function AdminListingsPage() {
+  const router = useRouter();
   const token = useAdminAuth((s) => s.accessToken);
   const search = useSearchParams();
   const category = search.get("category") || "all";
@@ -59,7 +67,35 @@ export default function AdminListingsPage() {
 
   return (
     <div>
-      <AdminHeader title={pageTitle} />
+      <AdminHeader
+        title={pageTitle}
+        extra={
+          <div className="flex flex-wrap gap-1.5">
+            {STATUS_TABS.map((tab) => {
+              const active = status === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    const next = qs({
+                      category: category === "all" ? undefined : category,
+                      status: tab.id,
+                      owner: tab.id === "ACCEPTED" ? owner : undefined,
+                    });
+                    router.replace(`/admin/listings${next}`);
+                  }}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    active ? "bg-emerald-600 text-white" : "bg-white text-slate-600 ring-1 ring-emerald-100 hover:bg-emerald-50"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        }
+      />
       <div className="mb-2.5">
         <OrderStatGrid counts={orderCounts} category={categoryFilter} />
       </div>

@@ -186,4 +186,6 @@ export class VendorListingBodyDto {
   @FormString() cuisineType?: string;
   @FormString() kitchenType?: string;
   @FormString() foodTypes?: string;
+  @FormString() vehicleScheduleDetails?: string;
+  @FormString() driverVerification?: string;
 }

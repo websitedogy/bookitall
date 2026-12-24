@@ -177,4 +177,11 @@ describe('VendorListingsService accept() for tours', () => {
     expect(row.slug.startsWith('tour-')).toBe(true);
     expect(row.pricePerPerson).toBe('0.00');
   });
+
+  it('ensures duration_hours column exists on ToursService startup', async () => {
+    const query = jest.fn().mockResolvedValue(undefined);
+    const service = new ToursService({ query } as never);
+    await service.onModuleInit();
+    expect(query).toHaveBeenCalledWith('ALTER TABLE tours ADD COLUMN IF NOT EXISTS duration_hours integer');
+  });
 });

@@ -86,6 +86,23 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     await this.bookings.query(
       `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS vendor_credits_charged integer NOT NULL DEFAULT 0`,
     );
+    await this.bookings.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS service_started_at timestamptz`);
+    await this.dataSource.query(`
+      CREATE TABLE IF NOT EXISTS booking_reviews (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        booking_id uuid NOT NULL,
+        listing_id uuid NOT NULL,
+        customer_id uuid NOT NULL,
+        vendor_id uuid NOT NULL,
+        rating smallint NOT NULL,
+        comment varchar(1000) NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `);
+    await this.dataSource.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_booking_reviews_booking_id ON booking_reviews (booking_id)`,
+    );
     await this.backfillCompletionCodes();
     this.logger.log('Vendor order window is 5 minutes, then admin decides');
     this.vendorWatch = setInterval(() => {
