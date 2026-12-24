@@ -92,13 +92,38 @@ export class ToursService {
   }
 
   create(partnerId: string, dto: UpsertTourDto) {
+    const name = (dto.name || 'Tour package').trim().slice(0, 180) || 'Tour package';
+    const baseSlug = (slugify(name) || 'tour').slice(0, 185);
+    const city = (dto.city || 'Hyderabad').trim().slice(0, 120) || 'Hyderabad';
+    const destination = (dto.destination || city).trim().slice(0, 120) || city;
+    const description = (dto.description || name).trim() || name;
+    const coverImageUrl = (dto.coverImageUrl || '/categories/tours.png').trim().slice(0, 500) || '/categories/tours.png';
+    const rawPrice = Number(dto.pricePerPerson);
+    const pricePerPerson = Number.isFinite(rawPrice) && rawPrice >= 0 ? Math.min(rawPrice, 99999999.99) : 0;
+    const durationDays = Number.isFinite(dto.durationDays) ? Math.min(3650, Math.max(1, Math.round(dto.durationDays))) : 1;
+    const durationHours =
+      dto.durationHours != null && Number.isFinite(dto.durationHours)
+        ? Math.min(8760, Math.max(1, Math.round(dto.durationHours)))
+        : null;
+    const groupSize =
+      dto.groupSize != null && Number.isFinite(dto.groupSize)
+        ? Math.min(10000, Math.max(1, Math.round(dto.groupSize)))
+        : 20;
+
     return this.tours.save(
       this.tours.create({
         ...dto,
+        name,
+        description,
+        destination,
+        city,
+        coverImageUrl,
+        durationDays,
+        durationHours,
         partnerId,
-        slug: `${slugify(dto.name)}-${Date.now().toString(36)}`,
-        pricePerPerson: dto.pricePerPerson.toFixed(2),
-        groupSize: dto.groupSize ?? 20,
+        slug: `${baseSlug}-${Date.now().toString(36)}`,
+        pricePerPerson: pricePerPerson.toFixed(2),
+        groupSize,
         highlights: dto.highlights ?? [],
         itinerary: dto.itinerary ?? [],
         imageUrls: [],

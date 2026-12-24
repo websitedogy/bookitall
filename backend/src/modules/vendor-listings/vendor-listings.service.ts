@@ -844,42 +844,24 @@ export class VendorListingsService {
       return this.createCatalog(row);
     }
     const fields = row.fields ?? {};
-    const city =
-      fields.city ||
-      (fields.location
-        ?.split(',')
-        .map((part) => part.trim())
-        .filter(Boolean)
-        .slice(-2, -1)[0]) ||
-      'Hyderabad';
-    const locationLabel = fields.location || [fields.area, city, fields.state].filter(Boolean).join(', ');
+    const { city, locationLabel } = this.resolveListingLocation(row);
 
     if (row.category === 'tours') {
       const tourRepo = this.dataSource.getRepository(Tour);
       const tour = await tourRepo.findOne({ where: { id: row.catalogId } });
       if (!tour) return this.createCatalog(row);
-      const durationValue = String(fields.duration || fields.tripDuration || '');
-      const durationCount = Number(durationValue.replace(/\D/g, '')) || 1;
-      const isHourlyDuration = /hours?/i.test(durationValue);
-      const durationHours = isHourlyDuration ? durationCount : null;
-      const durationDays = isHourlyDuration ? 1 : /weeks?/i.test(durationValue) ? durationCount * 7 : durationCount;
-      const rawGroup = String(fields.maxGroupSize || fields.groupSize || '');
-      const groupNums = rawGroup.match(/\d+/g)?.map(Number).filter((n) => Number.isFinite(n) && n > 0) ?? [];
-      const groupSize = groupNums.length ? Math.max(...groupNums) : 10;
-      const price = Number(fields.price || fields.priceFrom || tour.pricePerPerson || 0);
-      tour.name = fields.packageName || fields.shopName || row.title;
-      tour.description = [fields.inclusions, fields.travelType, locationLabel].filter(Boolean).join(' · ') || row.title;
-      tour.destination = fields.destinations?.split(',')[0]?.trim() || city;
-      tour.city = city;
-      tour.durationDays = durationDays;
-      tour.durationHours = durationHours;
-      if (Number.isFinite(price) && price > 0) tour.pricePerPerson = price.toFixed(2);
-      tour.groupSize = groupSize;
-      if (row.photoUrls?.[0]) tour.coverImageUrl = row.photoUrls[0];
-      tour.highlights = (fields.inclusions || '')
-        .split(',')
-        .map((part) => part.trim())
-        .filter(Boolean);
+      const fallbackPrice = this.parseAmount(tour.pricePerPerson) ?? 0;
+      const tourInput = this.buildTourCatalogInput(row, city, locationLabel, fallbackPrice);
+      tour.name = tourInput.name;
+      tour.description = tourInput.description;
+      tour.destination = tourInput.destination;
+      tour.city = tourInput.city;
+      tour.durationDays = tourInput.durationDays;
+      tour.durationHours = tourInput.durationHours;
+      if (tourInput.pricePerPerson > 0) tour.pricePerPerson = tourInput.pricePerPerson.toFixed(2);
+      tour.groupSize = tourInput.groupSize;
+      if (row.photoUrls?.[0]) tour.coverImageUrl = row.photoUrls[0].slice(0, 500);
+      tour.highlights = tourInput.highlights;
       tour.isActive = true;
       await tourRepo.save(tour);
       return tour.id;
@@ -896,12 +878,12 @@ export class VendorListingsService {
           .whereInIds(ids)
           .execute();
         if (row.category === 'cabs' && row.catalogId) {
-          const perKm = Number(fields.price || 0);
-          const seats = Number(fields.seats || 0);
+          const perKm = this.parseAmount(fields.price) ?? 0;
+          const seats = this.parseBoundedInt(fields.seats, 0, 1, 100);
           const primary = await vehicleRepo.findOne({ where: { id: row.catalogId } });
           if (primary) {
-            if (Number.isFinite(perKm) && perKm > 0) primary.perKmRate = perKm.toFixed(2);
-            if (Number.isInteger(seats) && seats > 0) primary.seats = seats;
+            if (perKm > 0) primary.perKmRate = perKm.toFixed(2);
+            if (seats > 0) primary.seats = seats;
             primary.isActive = true;
             await vehicleRepo.save(primary);
           }
@@ -915,12 +897,12 @@ export class VendorListingsService {
       const service = await serviceRepo.findOne({ where: { id: row.catalogId } });
       if (!service) return this.createCatalog(row);
       const basePrice = this.numericPrice(row);
-      service.name = row.title;
-      service.category = HOME_CATEGORY[row.category] ?? row.category;
-      service.city = city;
-      if (basePrice != null && basePrice > 0) service.basePrice = basePrice.toFixed(2);
+      service.name = (row.title || 'Service').trim().slice(0, 120) || 'Service';
+      service.category = (HOME_CATEGORY[row.category] ?? row.category).slice(0, 80);
+      service.city = city.slice(0, 120);
+      if (basePrice != null && basePrice > 0) service.basePrice = Math.min(basePrice, 99999999.99).toFixed(2);
       service.durationMinutes = fields.priceUnit === 'PER_HOUR' ? 60 : 90;
-      if (row.photoUrls?.[0]) service.coverImageUrl = row.photoUrls[0];
+      if (row.photoUrls?.[0]) service.coverImageUrl = row.photoUrls[0].slice(0, 500);
       service.isActive = true;
       await serviceRepo.save(service);
       return service.id;
@@ -1057,17 +1039,95 @@ export class VendorListingsService {
     return hotel.id;
   }
 
-  private async createCatalog(row: VendorListing) {
+  private parseAmount(raw: unknown): number | null {
+    const cleaned = String(raw ?? '').replace(/,/g, '');
+    const match = cleaned.match(/\d+(?:\.\d+)?/);
+    if (!match) return null;
+    const value = Number(match[0]);
+    return Number.isFinite(value) && value >= 0 ? Math.min(value, 99999999.99) : null;
+  }
+
+  private parseBoundedInt(raw: unknown, fallback: number, min = 1, max = 10000): number {
+    const matches = String(raw ?? '')
+      .replace(/,/g, '')
+      .match(/\d+/g);
+    if (!matches?.length) return fallback;
+    const nums = matches.map(Number).filter((n) => Number.isFinite(n) && n >= min);
+    if (!nums.length) return fallback;
+    return Math.min(max, Math.max(min, Math.round(nums[0])));
+  }
+
+  private resolveListingLocation(row: VendorListing) {
     const fields = row.fields ?? {};
-    const city =
+    const city = (
       fields.city ||
-      (fields.location
+      fields.location
         ?.split(',')
         .map((part) => part.trim())
         .filter(Boolean)
-        .slice(-2, -1)[0]) ||
-      'Hyderabad';
+        .slice(-2, -1)[0] ||
+      'Hyderabad'
+    )
+      .trim()
+      .slice(0, 120) || 'Hyderabad';
     const locationLabel = fields.location || [fields.area, city, fields.state].filter(Boolean).join(', ');
+    return { city, locationLabel };
+  }
+
+  private buildTourCatalogInput(
+    row: VendorListing,
+    city: string,
+    locationLabel: string,
+    fallbackPrice = 0,
+  ) {
+    const fields = row.fields ?? {};
+    const durationValue = String(fields.duration || fields.tripDuration || '');
+    const durationCount = this.parseBoundedInt(durationValue, 1, 1, 3650);
+    const isHourlyDuration = /hours?/i.test(durationValue);
+    const durationHours = isHourlyDuration ? durationCount : null;
+    const durationDays = isHourlyDuration
+      ? 1
+      : /weeks?/i.test(durationValue)
+        ? Math.min(3650, durationCount * 7)
+        : durationCount;
+    const groupNums =
+      String(fields.maxGroupSize || fields.groupSize || '')
+        .replace(/,/g, '')
+        .match(/\d+/g)
+        ?.map(Number)
+        .filter((n) => Number.isFinite(n) && n > 0) ?? [];
+    const groupSize = groupNums.length ? Math.min(10000, Math.max(1, Math.round(Math.max(...groupNums)))) : 10;
+    const pricePerPerson =
+      this.parseAmount(fields.price) ??
+      this.parseAmount(fields.priceFrom) ??
+      (Number.isFinite(fallbackPrice) && fallbackPrice >= 0 ? Math.min(fallbackPrice, 99999999.99) : 0);
+    const name = (fields.packageName || fields.shopName || row.title || 'Tour package').trim().slice(0, 180) || 'Tour package';
+    const destination = (fields.destinations?.split(',')[0]?.trim() || city || 'Hyderabad').slice(0, 120);
+    const description =
+      [fields.inclusions, fields.travelType, fields.description, locationLabel].filter(Boolean).join(' · ').trim() || name;
+    const coverImageUrl = (row.photoUrls?.[0] || '/categories/tours.png').trim().slice(0, 500) || '/categories/tours.png';
+    const highlights = (fields.inclusions || '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+
+    return {
+      name,
+      description,
+      destination,
+      city: city.slice(0, 120),
+      durationDays,
+      durationHours,
+      pricePerPerson,
+      groupSize,
+      coverImageUrl,
+      highlights,
+    };
+  }
+
+  private async createCatalog(row: VendorListing) {
+    const fields = row.fields ?? {};
+    const { city, locationLabel } = this.resolveListingLocation(row);
     const user = await this.users.getOrFail(row.userId);
 
     if (row.category === 'cabs') {
@@ -1084,7 +1144,7 @@ export class VendorListingsService {
           seats: definition.seats,
           baseFare: 0,
           perKmRate: definition.perKmRate,
-          imageUrl: row.photoUrls[0],
+          imageUrl: row.photoUrls?.[0],
         });
         vehicleIds.push(vehicle.id);
       }
@@ -1098,65 +1158,44 @@ export class VendorListingsService {
       row.fields = { ...fields };
     }
     if (row.category === 'tours') {
-      const durationValue = String(fields.duration || fields.tripDuration || '');
-      const durationCount = Number(durationValue.replace(/\D/g, '')) || 1;
-      const isHourlyDuration = /hours?/i.test(durationValue);
-      const durationHours = isHourlyDuration ? durationCount : null;
-      const durationDays = isHourlyDuration
-        ? 1
-        : /weeks?/i.test(durationValue)
-          ? durationCount * 7
-          : durationCount;
-      const groupSize = Number(String(fields.groupSize || fields.maxGroupSize || '').replace(/\D/g, '')) || 10;
-      const tour = await this.tours.create(row.userId, {
-        name: fields.packageName || fields.shopName || row.title,
-        description: [fields.inclusions, fields.travelType, locationLabel].filter(Boolean).join(' · ') || row.title,
-        destination: fields.destinations?.split(',')[0]?.trim() || city,
-        city,
-        durationDays,
-        durationHours,
-        pricePerPerson: Number(fields.price || fields.priceFrom || 0),
-        groupSize,
-        coverImageUrl: row.photoUrls[0] || '/categories/tours.png',
-        highlights: (fields.inclusions || '')
-          .split(',')
-          .map((part) => part.trim())
-          .filter(Boolean),
-      });
+      const tour = await this.tours.create(row.userId, this.buildTourCatalogInput(row, city, locationLabel));
       return tour.id;
     }
-    if (HOME_CATEGORY[row.category] && fields.price) {
-      const service = await this.homeServices.create(row.userId, {
-        name: row.title,
-        category: HOME_CATEGORY[row.category] ?? row.category,
-        description: [
-          `Listed by ${user.fullName}`,
-          locationLabel,
-          fields.shopName,
-          fields.serviceName,
-          fields.gender,
-          fields.cleaningType,
-          fields.acType,
-          fields.brand,
-          fields.paintingType,
-          fields.applianceType,
-          fields.material,
-          fields.serviceFor,
-          fields.serviceType,
-          fields.vehicleType,
-          fields.loadCapacity,
-          fields.workType,
-          fields.specialization,
-          fields.priceUnit?.replaceAll('_', ' '),
-        ]
-          .filter(Boolean)
-          .join(' · '),
-        basePrice: Number(fields.price),
-        durationMinutes: fields.priceUnit === 'PER_HOUR' ? 60 : 90,
-        city,
-        coverImageUrl: row.photoUrls[0] || `/categories/${row.category}.png`,
-      });
-      return service.id;
+    if (HOME_CATEGORY[row.category]) {
+      const basePrice = this.numericPrice(row);
+      if (basePrice != null) {
+        const service = await this.homeServices.create(row.userId, {
+          name: (row.title || 'Service').trim().slice(0, 120) || 'Service',
+          category: (HOME_CATEGORY[row.category] ?? row.category).slice(0, 80),
+          description: [
+            `Listed by ${user.fullName}`,
+            locationLabel,
+            fields.shopName,
+            fields.serviceName,
+            fields.gender,
+            fields.cleaningType,
+            fields.acType,
+            fields.brand,
+            fields.paintingType,
+            fields.applianceType,
+            fields.material,
+            fields.serviceFor,
+            fields.serviceType,
+            fields.vehicleType,
+            fields.loadCapacity,
+            fields.workType,
+            fields.specialization,
+            fields.priceUnit?.replaceAll('_', ' '),
+          ]
+            .filter(Boolean)
+            .join(' · ') || row.title || 'Service',
+          basePrice: Math.min(basePrice, 99999999.99),
+          durationMinutes: fields.priceUnit === 'PER_HOUR' ? 60 : 90,
+          city: city.slice(0, 120),
+          coverImageUrl: (row.photoUrls?.[0] || `/categories/${row.category}.png`).slice(0, 500),
+        });
+        return service.id;
+      }
     }
     return row.catalogId;
   }
@@ -1401,10 +1440,9 @@ export class VendorListingsService {
 
   private numericPrice(row: VendorListing) {
     const fields = row.fields ?? {};
-    const amount = fields.price || fields.priceFrom || fields.feeFrom || fields.entryPrice || String(fields.visitCharge || '').replace(/[^\d.]/g, '');
-    if (!amount) return null;
-    const n = Number(amount);
-    return Number.isFinite(n) && n > 0 ? n : null;
+    const raw = fields.price || fields.priceFrom || fields.feeFrom || fields.entryPrice || fields.visitCharge;
+    const n = this.parseAmount(raw);
+    return n != null && n > 0 ? n : null;
   }
 
   private unitWord(unit?: unknown) {

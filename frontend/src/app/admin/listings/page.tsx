@@ -18,6 +18,7 @@ export default function AdminListingsPage() {
   const owner = search.get("owner") || undefined;
   const status = search.get("status") || (owner === "active" ? "ACCEPTED" : category === "all" ? "PENDING" : "all");
   const [busyId, setBusyId] = useState("");
+  const [actionError, setActionError] = useState("");
   const [page, setPage] = useState(1);
   const [rowsKey, setRowsKey] = useState("50");
   const limit = rowLimit(rowsKey);
@@ -30,14 +31,18 @@ export default function AdminListingsPage() {
 
   useEffect(() => {
     setPage(1);
+    setActionError("");
   }, [status, category, owner, rowsKey]);
 
   async function act(id: string, action: "accept" | "reject") {
     if (!token) return;
     setBusyId(id);
+    setActionError("");
     try {
       await api(`/admin/listings/${id}/${action}`, { method: "PATCH", token });
       await reload(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not update listing.");
     } finally {
       setBusyId("");
     }
@@ -58,6 +63,11 @@ export default function AdminListingsPage() {
       <div className="mb-2.5">
         <OrderStatGrid counts={orderCounts} category={categoryFilter} />
       </div>
+      {actionError && (
+        <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-700">
+          {actionError}
+        </div>
+      )}
       <AdminCard className="overflow-hidden p-0">
         {loading ? (
           <EmptyState>Loading…</EmptyState>

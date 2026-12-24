@@ -82,11 +82,14 @@ export function AdminPersonDetail({ id, backHref, backLabel }: { id: string; bac
   async function reviewListing(listingId: string, action: "accept" | "reject") {
     if (!token) return;
     setBusyListing(listingId);
+    setNote("");
     try {
       await api(`/admin/listings/${listingId}/${action}`, { method: "PATCH", token });
       const res = await api<AdminPerson>(`/admin/users/${id}`, { token });
       setPerson(res.data ?? null);
       setNote(action === "accept" ? "Post accepted. Customers can see it now." : "Post rejected.");
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not update listing.");
     } finally {
       setBusyListing("");
     }
