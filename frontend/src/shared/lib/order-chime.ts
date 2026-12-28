@@ -1,68 +1,70 @@
 const ORDER_ALERT_SRC = "/sounds/order-alert.wav";
 
 let ctx: AudioContext | null = null;
-let alertAudio: HTMLAudioElement | null = null;
-let audioUnlocked = false;
+let decodedAlertBuffer: AudioBuffer | null = null;
+let loadingAlertBuffer: Promise<AudioBuffer | null> | null = null;
 let lastPlayedAt = 0;
 
-function setPlaybackAudioSession() {
+function setTransientAudioSession() {
   try {
+    // Use "transient" (NOT "playback") so iOS does not show a Now Playing / Music
+    // player card on the lock screen for short notification chimes.
     const nav = navigator as Navigator & { audioSession?: { type: string } };
-    if (nav.audioSession && nav.audioSession.type !== "playback") {
-      nav.audioSession.type = "playback";
+    if (nav.audioSession && nav.audioSession.type !== "transient") {
+      nav.audioSession.type = "transient";
     }
   } catch {
     // Not supported on this browser.
+  }
+  try {
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.playbackState = "none";
+      navigator.mediaSession.metadata = null;
+    }
+  } catch {
+    // Ignore if unavailable.
   }
 }
 
 function audioContext() {
   if (typeof window === "undefined") return null;
-  const AC = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const AC =
+    window.AudioContext ||
+    (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC) return null;
   if (!ctx) ctx = new AC();
   return ctx;
 }
 
-function getAlertAudio() {
-  if (typeof window === "undefined") return null;
-  if (!alertAudio) {
-    alertAudio = new Audio(ORDER_ALERT_SRC);
-    alertAudio.preload = "auto";
-    alertAudio.volume = 1;
-    alertAudio.setAttribute("playsinline", "true");
-  }
-  return alertAudio;
+function loadAlertBuffer(audio: AudioContext): Promise<AudioBuffer | null> {
+  if (decodedAlertBuffer) return Promise.resolve(decodedAlertBuffer);
+  if (loadingAlertBuffer) return loadingAlertBuffer;
+
+  loadingAlertBuffer = fetch(ORDER_ALERT_SRC)
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .then((data) => (data ? audio.decodeAudioData(data.slice(0)) : null))
+    .then((buffer) => {
+      if (buffer) decodedAlertBuffer = buffer;
+      return buffer;
+    })
+    .catch(() => null)
+    .finally(() => {
+      loadingAlertBuffer = null;
+    });
+
+  return loadingAlertBuffer;
 }
 
 export function unlockOrderChime() {
-  setPlaybackAudioSession();
+  setTransientAudioSession();
   const audio = audioContext();
-  if (audio && audio.state === "suspended") {
+  if (!audio) return;
+  if (audio.state === "suspended") {
     void audio.resume().catch(() => undefined);
   }
-  const el = getAlertAudio();
-  if (el && !audioUnlocked) {
-    audioUnlocked = true;
-    const prevMuted = el.muted;
-    el.muted = true;
-    el.currentTime = 0;
-    const attempt = el.play();
-    if (attempt && typeof attempt.then === "function") {
-      void attempt
-        .then(() => {
-          el.pause();
-          el.currentTime = 0;
-          el.muted = prevMuted;
-        })
-        .catch(() => {
-          el.muted = prevMuted;
-          audioUnlocked = false;
-        });
-    } else {
-      el.muted = prevMuted;
-    }
-  }
+  // Preload and decode via Web Audio API (never HTMLAudioElement) so mobile OSes
+  // treat this as a sound effect rather than a music track.
+  void loadAlertBuffer(audio);
 }
 
 function tone(
@@ -116,19 +118,19 @@ function playSynthAlert(audio: AudioContext) {
   }
 }
 
-function playFallbackSynth() {
-  const audio = audioContext();
-  if (!audio) return;
-  if (audio.state === "running") {
-    playSynthAlert(audio);
+function playDecodedOrSynth(audio: AudioContext) {
+  if (decodedAlertBuffer) {
+    const source = audio.createBufferSource();
+    const gain = audio.createGain();
+    source.buffer = decodedAlertBuffer;
+    gain.gain.value = 1.0;
+    source.connect(gain);
+    gain.connect(audio.destination);
+    source.start(0);
     return;
   }
-  void audio
-    .resume()
-    .then(() => {
-      if (audio.state === "running") playSynthAlert(audio);
-    })
-    .catch(() => undefined);
+  playSynthAlert(audio);
+  void loadAlertBuffer(audio);
 }
 
 export function playOrderChime(force = false) {
@@ -137,27 +139,24 @@ export function playOrderChime(force = false) {
   lastPlayedAt = now;
 
   try {
-    setPlaybackAudioSession();
+    setTransientAudioSession();
     navigator.vibrate?.([350, 100, 350, 100, 500]);
 
-    const el = getAlertAudio();
-    if (el) {
-      el.muted = false;
-      el.volume = 1;
-      el.currentTime = 0;
-      const played = el.play();
-      if (played && typeof played.catch === "function") {
-        void played.catch(() => playFallbackSynth());
-      }
+    const audio = audioContext();
+    if (!audio) return;
+
+    if (audio.state === "running") {
+      playDecodedOrSynth(audio);
       return;
     }
 
-    playFallbackSynth();
+    void audio
+      .resume()
+      .then(() => {
+        if (audio.state === "running") playDecodedOrSynth(audio);
+      })
+      .catch(() => undefined);
   } catch {
-    try {
-      playFallbackSynth();
-    } catch {
-      // Browser may still block audio before any user interaction.
-    }
+    // Browser may still block audio before any user interaction.
   }
 }

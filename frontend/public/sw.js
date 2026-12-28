@@ -1,13 +1,15 @@
-const CACHE = "bookitall-shell-v8";
+const CACHE = "bookitall-shell-v9";
 const OFFLINE_URL = "/offline.html";
 const ORDER_SOUND_URL = "/sounds/order-alert.wav";
+const NOTIFICATION_ICON = "/icons/icon-192.png";
+const NOTIFICATION_BADGE = "/icons/badge-96.png";
 
 let ringToken = 0;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE).then(async (cache) => {
-      await cache.addAll([OFFLINE_URL, "/icons/icon-192.png"]);
+      await cache.addAll([OFFLINE_URL, NOTIFICATION_ICON, NOTIFICATION_BADGE]);
       try {
         await cache.add(ORDER_SOUND_URL);
       } catch {
@@ -101,8 +103,8 @@ async function notifyOnce(data, tag) {
   const isRing = Boolean(data.ring);
   const baseOptions = {
     body: data.body || "Open Book It All to accept the order",
-    icon: "/icons/icon-192.png",
-    badge: "/icons/icon-192.png",
+    icon: NOTIFICATION_ICON,
+    badge: NOTIFICATION_BADGE,
     data: { url: data.url || "/vendors/my-orders", ring: isRing },
     tag,
     renotify: true,
