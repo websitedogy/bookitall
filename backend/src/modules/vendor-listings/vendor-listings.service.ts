@@ -655,12 +655,21 @@ export class VendorListingsService {
       }
       return;
     }
-    const duplicate = existing[0];
-    if (!duplicate) return;
-    if (duplicate.status === ListingStatus.ACCEPTED) {
-      throw new BadRequestException('You already listed this service');
+    const normalizedNumber = vehicleNumber?.replace(/[\s-]/g, '').toUpperCase();
+    if (
+      normalizedNumber &&
+      existing.some(
+        (row) =>
+          row.fields.vehicleNumber?.replace(/[\s-]/g, '').toUpperCase() ===
+          normalizedNumber,
+      )
+    ) {
+      throw new BadRequestException(
+        'This vehicle is already submitted or registered.',
+      );
     }
-    throw new BadRequestException('This service is already submitted and waiting for admin review');
+    // Multi-service registration is allowed: vendors can register multiple services
+    // across categories and add additional listings within the same category (e.g. cabs).
   }
 
   private async ownerActiveListings(userId: string) {
@@ -1546,7 +1555,7 @@ export class VendorListingsService {
     options?: { includePhone?: boolean; reviewStats?: { rating: number; reviewCount: number } },
   ) {
     const fields = row.fields ?? {};
-    const hideDriverPhone = row.category === 'drivers' && !(options?.includePhone ?? false);
+    const hidePhone = !(options?.includePhone ?? false);
     const hidden = new Set([
       'listedBy',
       'latitude',
@@ -1559,7 +1568,7 @@ export class VendorListingsService {
       'pucDocument',
       'permitDocument',
       'serviceLocations',
-      ...(hideDriverPhone ? ['mobileNumber', 'driverMobile', 'idDocument'] : []),
+      ...(hidePhone ? ['mobileNumber', 'driverMobile', 'whatsapp', 'idDocument'] : []),
     ]);
     const details = Object.entries(fields)
       .filter(([key, value]) => value && !hidden.has(key) && this.showField(row.category, key, fields))
@@ -1570,7 +1579,7 @@ export class VendorListingsService {
       }));
     return {
       ...this.toPost(row, null, hold, options?.reviewStats),
-      mobileNumber: hideDriverPhone ? null : row.mobileNumber,
+      mobileNumber: hidePhone ? null : row.mobileNumber,
       photoUrls: row.photoUrls ?? [],
       details,
       description: fields.description || '',

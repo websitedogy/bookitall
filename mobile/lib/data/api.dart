@@ -1198,6 +1198,24 @@ Future<BookingSummary> fetchBooking(String id) async {
   return _bookingSummary(data);
 }
 
+Future<BookingSummary> cancelBooking(String id, {String note = 'Cancelled by customer'}) async {
+  final json = await _apiSend(
+    'PATCH',
+    '/bookings/$id/status',
+    body: {'status': 'CANCELLED', 'note': note},
+  );
+  final data = _dataMap(json['data']) ?? json;
+  return _bookingSummary(data);
+}
+
+Future<void> submitBookingReview(String bookingId, int rating, String comment) async {
+  await _apiSend(
+    'POST',
+    '/bookings/$bookingId/reviews',
+    body: {'rating': rating, 'comment': comment.trim()},
+  );
+}
+
 extension on String {
   String ifEmpty(String fallback) => trim().isEmpty ? fallback : this;
 }

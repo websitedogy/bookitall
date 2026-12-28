@@ -64,6 +64,9 @@ export class HotelsService {
     qb.skip((query.page - 1) * query.limit).take(query.limit);
     const [data, total] = await qb.getManyAndCount();
     await this.attachRooms(data);
+    for (const row of data) {
+      row.contactPhone = null;
+    }
     const result = { data, total };
     await this.redis.setJson(cacheKey, result, 60);
     return result;
@@ -77,6 +80,7 @@ export class HotelsService {
       throw new NotFoundException('Hotel not found');
     }
     await this.attachRooms([hotel]);
+    hotel.contactPhone = null;
     return hotel;
   }
 

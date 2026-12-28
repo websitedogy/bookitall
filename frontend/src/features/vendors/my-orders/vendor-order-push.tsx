@@ -29,7 +29,9 @@ export function VendorOrderPush() {
   const [busy, setBusy] = useState(false);
 
   const needsListingCheck = user?.role === "PARTNER";
-  const eligible = vendor && (!needsListingCheck || listed);
+  const onOrdersPage =
+    pathname.startsWith("/vendors/my-orders") || pathname.startsWith("/partner/bookings");
+  const eligible = vendor && (!needsListingCheck || listed || onOrdersPage);
 
   useEffect(() => {
     if (!token || !vendor || !needsListingCheck) {
@@ -110,8 +112,8 @@ export function VendorOrderPush() {
     mode === "install"
       ? "On iPhone, add Book It All to the Home Screen, open that app, then tap Turn on. New orders will ring even after you leave the app or lock the phone."
       : mode === "denied"
-        ? "Alerts are blocked. Allow notifications for Book It All in phone settings, then new orders can ring when the app is closed."
-        : "Tap Turn on so new orders ring this phone even after you leave the site or lock the phone.";
+        ? "Alerts are blocked. Allow notifications for Book It All in phone settings and turn off Battery Optimization so new orders ring when the screen is off."
+        : "Tap Turn on and keep phone notification volume up so new orders ring even when the screen is off.";
 
   return (
     <div className="border-b border-amber-200 bg-amber-50 px-3 py-2.5 text-amber-950 md:px-8">

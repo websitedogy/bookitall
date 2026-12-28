@@ -189,6 +189,7 @@ export function BookingsList({
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState("");
+  const [actionError, setActionError] = useState("");
   const [rejectingId, setRejectingId] = useState("");
   const [routeBooking, setRouteBooking] = useState<Booking | null>(null);
 
@@ -223,6 +224,7 @@ export function BookingsList({
   async function decide(id: string, action: "accept" | "reject", payload?: { reason: string; comment: string }) {
     if (!token) return;
     setBusy(id);
+    setActionError("");
     try {
       await api(`/bookings/${id}/${action}`, {
         method: "POST",
@@ -231,6 +233,8 @@ export function BookingsList({
       });
       setRejectingId("");
       await load(page);
+    } catch (err) {
+      setActionError(err instanceof ApiError || err instanceof Error ? err.message : "Could not update booking");
     } finally {
       setBusy("");
     }
@@ -239,9 +243,12 @@ export function BookingsList({
   async function stayAction(id: string, status: "IN_PROGRESS" | "COMPLETED", note: string) {
     if (!token) return;
     setBusy(id);
+    setActionError("");
     try {
       await api(`/bookings/${id}/status`, { method: "PATCH", token, body: JSON.stringify({ status, note }) });
       await load(page);
+    } catch (err) {
+      setActionError(err instanceof ApiError || err instanceof Error ? err.message : "Could not update booking");
     } finally {
       setBusy("");
     }
@@ -249,14 +256,23 @@ export function BookingsList({
 
   async function cancelOrder(id: string) {
     if (!token) return;
+    if (typeof window !== "undefined" && !window.confirm("Are you sure you want to cancel this booking?")) {
+      return;
+    }
     setBusy(id);
+    setActionError("");
     try {
       await api(`/bookings/${id}/status`, {
         method: "PATCH",
         token,
-        body: JSON.stringify({ status: "CANCELLED", note: "Cancelled by vendor" }),
+        body: JSON.stringify({
+          status: "CANCELLED",
+          note: scope === "orders" ? "Cancelled by vendor" : "Cancelled by customer",
+        }),
       });
       await load(page);
+    } catch (err) {
+      setActionError(err instanceof ApiError || err instanceof Error ? err.message : "Could not cancel booking");
     } finally {
       setBusy("");
     }
@@ -282,6 +298,11 @@ export function BookingsList({
 
   return (
     <div>
+      {actionError ? (
+        <p role="alert" className="mb-3 rounded-xl bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200">
+          {actionError}
+        </p>
+      ) : null}
       <ul className="space-y-2">
       {bookings.map((booking) => {
         const open = scope === "orders" && vendorOpen(booking);
@@ -368,14 +389,26 @@ export function BookingsList({
                   ) : null
                 ) : null}
               </div>
-              {scope === "orders" && (feedback.rating || feedback.review) ? (
+              {(feedback.rating || feedback.review) ? (
                 <div className="mt-3 border-t border-slate-100 pt-2.5">
-                  <div className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-600">
+                  <div className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-700">
                     <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                    {feedback.rating ? feedback.rating.toFixed(1) : "Review"}
-                    <span className="font-normal text-slate-400">Customer feedback</span>
+                    {feedback.rating ? `${feedback.rating.toFixed(1)} / 5` : "Review"}
+                    <span className="font-normal text-slate-400">
+                      {scope === "orders" ? "Customer feedback" : "Your rating"}
+                    </span>
                   </div>
                   {feedback.review ? <p className="mt-1 text-[12px] leading-5 text-slate-600">{feedback.review}</p> : null}
+                </div>
+              ) : scope === "mine" && booking.status === "COMPLETED" ? (
+                <div className="mt-3 border-t border-slate-100 pt-2.5">
+                  <Link
+                    href={`/my-bookings/${booking.id}#reviews`}
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-amber-50 px-4 text-xs font-semibold text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"
+                  >
+                    <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                    Rate &amp; Review Service
+                  </Link>
                 </div>
               ) : null}
               {open ? (
@@ -426,14 +459,15 @@ export function BookingsList({
                   Guest vacated — room free
                 </button>
               ) : null}
-              {scope === "orders" && ["PENDING", "CONFIRMED", "ASSIGNED", "IN_PROGRESS"].includes(booking.status) ? (
+              {((scope === "orders" && ["PENDING", "CONFIRMED", "ASSIGNED", "IN_PROGRESS"].includes(booking.status)) ||
+                (scope === "mine" && ["AWAITING_PAYMENT", "PENDING", "CONFIRMED", "ASSIGNED", "IN_PROGRESS"].includes(booking.status))) ? (
                 <button
                   type="button"
                   disabled={busy === booking.id}
                   onClick={() => void cancelOrder(booking.id)}
-                  className="mt-3 inline-flex h-9 w-full items-center justify-center border border-red-200 text-xs font-semibold text-red-600 disabled:opacity-60"
+                  className="mt-3 inline-flex h-9 w-full items-center justify-center rounded-full border border-red-200 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
                 >
-                  Cancel booking
+                  {busy === booking.id ? "Cancelling…" : "Cancel booking"}
                 </button>
               ) : null}
               {booking.type !== "HOTEL" && booking.serviceStartedAt ? <ServiceDuration booking={booking} /> : null}

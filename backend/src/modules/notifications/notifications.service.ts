@@ -117,9 +117,17 @@ export class NotificationsService {
   }
 
   async pushToUser(userId: string, payload: VendorPushPayload) {
-    if (!this.vapidReady) return;
+    if (!this.vapidReady) {
+      this.logger.warn(`VAPID not ready — skipped push to ${userId}`);
+      return { sent: 0, total: 0 };
+    }
     const rows = await this.pushes.find({ where: { userId } });
-    if (!rows.length) return;
+    if (!rows.length) {
+      if (payload.ring) {
+        this.logger.warn(`No push subscriptions found for vendor ${userId} — screen-off alert cannot be delivered`);
+      }
+      return { sent: 0, total: 0 };
+    }
     const body = JSON.stringify({
       title: payload.title,
       body: payload.body,
@@ -127,14 +135,20 @@ export class NotificationsService {
       tag: payload.tag ?? 'vendor-order',
       ring: Boolean(payload.ring),
     });
+    let sent = 0;
     await Promise.all(
       rows.map(async (row) => {
         try {
           await webpush.sendNotification(
             { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
             body,
-            { TTL: payload.ring ? 300 : 600, urgency: 'high' },
+            {
+              TTL: payload.ring ? 300 : 600,
+              urgency: 'high',
+              headers: payload.ring ? { Urgency: 'high' } : undefined,
+            },
           );
+          sent += 1;
         } catch (error) {
           const status = this.pushStatus(error);
           const detail = this.pushBody(error);
@@ -149,6 +163,17 @@ export class NotificationsService {
         }
       }),
     );
+    return { sent, total: rows.length };
+  }
+
+  testPush(userId: string) {
+    return this.pushToUser(userId, {
+      title: 'Test order alert',
+      body: 'If you hear this ring, new orders will alert you when your screen is off.',
+      url: '/vendors/my-orders',
+      tag: `test-alert-${Date.now()}`,
+      ring: true,
+    });
   }
 
   private initVapid() {

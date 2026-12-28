@@ -218,7 +218,7 @@ export function ListingDetailView({ id, initial }: { id: string; initial?: Listi
     return true;
   });
   const detailRows =
-    listing.categoryId !== "drivers" && listing.mobileNumber
+    listing.isOwner && listing.mobileNumber
       ? [{ key: "phone", label: "Phone", value: listing.mobileNumber }, ...rows]
       : rows;
   const crumbs = listingCrumbs(listing);
@@ -277,9 +277,9 @@ export function ListingDetailView({ id, initial }: { id: string; initial?: Listi
           rating={listing.rating ?? 0}
           reviewCount={listing.reviewCount ?? 0}
         >
-          {listing.categoryId === "drivers" && !listing.isOwner ? (
+          {!listing.isOwner ? (
             <p className="mb-3 rounded-2xl bg-sky-50 px-3 py-2 text-xs font-medium text-sky-900 ring-1 ring-sky-200">
-              Driver mobile number stays hidden until your booking is confirmed.
+              Mobile number stays hidden until your booking is confirmed.
             </p>
           ) : null}
           {listing.isOwner ? (

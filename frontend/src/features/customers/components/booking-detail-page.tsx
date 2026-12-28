@@ -100,6 +100,9 @@ export function BookingDetailPage({ id }: { id: string }) {
 
   async function cancel() {
     if (!token || !booking) return;
+    if (typeof window !== "undefined" && !window.confirm("Are you sure you want to cancel this booking?")) {
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -147,7 +150,7 @@ export function BookingDetailPage({ id }: { id: string }) {
     );
   }
 
-  const isVendorView = booking.partnerId === userId;
+  const isVendorView = booking.partnerId === userId || booking.assigneeId === userId;
   const title = isVendorView
     ? customerNameOf(booking) || serviceLabelOf(booking)
     : String(
@@ -162,7 +165,7 @@ export function BookingDetailPage({ id }: { id: string }) {
   const waitingVendor = booking.status === "PENDING" && !booking.escalatedToAdmin;
   const waitingAdmin = booking.status === "PENDING" && Boolean(booking.escalatedToAdmin);
   const vendorCanDecide =
-    waitingVendor && (booking.partnerId === userId) && (!booking.vendorRespondBy || new Date(booking.vendorRespondBy).getTime() > Date.now());
+    waitingVendor && isVendorView && (!booking.vendorRespondBy || new Date(booking.vendorRespondBy).getTime() > Date.now());
   const isHotel = booking.type === "HOTEL";
   const stayIn = String(booking.details?.checkIn ?? "").slice(0, 10);
   const stayOut = String(booking.details?.checkOut ?? "").slice(0, 10);
@@ -188,8 +191,29 @@ export function BookingDetailPage({ id }: { id: string }) {
     }
   }
 
-  const backHref = booking.partnerId === userId ? "/vendors/my-orders" : "/my-bookings";
-  const backLabel = booking.partnerId === userId ? "My Orders" : "My Bookings";
+  const backHref = isVendorView ? "/vendors/my-orders" : "/my-bookings";
+  const backLabel = isVendorView ? "My Orders" : "My Bookings";
+  const confirmedOrBeyond = ["CONFIRMED", "ASSIGNED", "IN_PROGRESS", "COMPLETED"].includes(booking.status);
+  const vendorContactPhone = String(booking.details?.driverPhone || booking.details?.vendorPhone || "").trim();
+  const reviewListingId =
+    booking.type === "CAB" && booking.details?.specialScheduleType === "cabs"
+      ? String(booking.details?.specialScheduleId ?? "")
+      : String(
+          booking.details?.listingId ??
+            booking.details?.hotelId ??
+            booking.details?.tourId ??
+            booking.details?.serviceId ??
+            booking.details?.vehicleId ??
+            "",
+        );
+  const reviewsUrl = reviewListingId
+    ? booking.type === "CAB" && booking.details?.specialScheduleType === "cabs"
+      ? `/bookings/special-schedule/${reviewListingId}/reviews`
+      : `/bookings/listing/${reviewListingId}/reviews`
+    : "";
+  const existingRating = Number(booking.details?.customerRating);
+  const existingReview = String(booking.details?.customerReview ?? "").trim();
+  const hasExistingRating = Number.isFinite(existingRating) && existingRating >= 1 && existingRating <= 5;
 
   return (
     <div className="mx-auto max-w-lg">
@@ -247,21 +271,33 @@ export function BookingDetailPage({ id }: { id: string }) {
           {booking.type === "CAB" && !isVendorView && booking.assignedDriver ? (
             <>
               <Row label="Driver" value={booking.assignedDriver.fullName} />
-              <Row label="Driver phone" value={booking.assignedDriver.phone} />
+              {confirmedOrBeyond && booking.assignedDriver.phone ? (
+                <Row label="Driver phone" value={booking.assignedDriver.phone} />
+              ) : !confirmedOrBeyond ? (
+                <Row label="Driver phone" value="Visible once booking is confirmed" />
+              ) : null}
             </>
           ) : null}
-          {!isVendorView &&
-          (booking.details?.listingCategory === "drivers" || booking.details?.category === "drivers") ? (
-            <>
-              {booking.details?.listingTitle ? (
-                <Row label="Driver" value={String(booking.details.listingTitle)} />
-              ) : null}
-              {booking.details?.driverPhone ? (
-                <Row label="Driver phone" value={String(booking.details.driverPhone)} />
-              ) : booking.status === "PENDING" || booking.status === "AWAITING_PAYMENT" ? (
-                <Row label="Driver phone" value="Visible once driver accepts" />
-              ) : null}
-            </>
+          {!isVendorView ? (
+            confirmedOrBeyond && vendorContactPhone ? (
+              <Row
+                label={
+                  booking.details?.listingCategory === "drivers" || booking.details?.category === "drivers"
+                    ? "Driver phone"
+                    : "Vendor phone"
+                }
+                value={vendorContactPhone}
+              />
+            ) : !confirmedOrBeyond && !(booking.type === "CAB" && booking.assignedDriver) ? (
+              <Row
+                label={
+                  booking.details?.listingCategory === "drivers" || booking.details?.category === "drivers"
+                    ? "Driver phone"
+                    : "Vendor phone"
+                }
+                value="Visible once booking is confirmed"
+              />
+            ) : null
           ) : null}
           {booking.details?.distanceKm != null ? <Row label="Estimated distance" value={`${booking.details.distanceKm} km`} /> : null}
           {booking.details?.fareKind === "estimated" ? <Row label="Fare" value="Estimated" /> : null}
@@ -366,31 +402,52 @@ export function BookingDetailPage({ id }: { id: string }) {
           <VendorCompletionForm bookingId={booking.id} busy={busy} onDone={(next) => setBooking(next)} />
         ) : null}
         {canCancel ? (
-          <button type="button" disabled={busy} onClick={cancel} className="mt-3 inline-flex h-11 w-full items-center justify-center text-sm font-semibold text-[var(--error)]">
-            Cancel booking
+          <button
+            type="button"
+            disabled={busy}
+            onClick={cancel}
+            className="mt-3 inline-flex h-11 w-full items-center justify-center rounded-full border border-red-200 text-sm font-semibold text-[var(--error)] hover:bg-red-50 disabled:opacity-60"
+          >
+            {busy ? "Cancelling…" : "Cancel booking"}
           </button>
         ) : null}
-        {!isVendorView &&
-          booking.status === "COMPLETED" &&
-          booking.type === "CAB" &&
-          booking.details?.specialScheduleType === "cabs" &&
-          booking.details?.specialScheduleId ? (
-            <DriverReviewPanel
-              bookingId={booking.id}
-              reviewsUrl={`/bookings/special-schedule/${String(booking.details.specialScheduleId)}/reviews`}
-              token={token}
-            />
-          ) : null}
-        {!isVendorView &&
-          booking.status === "COMPLETED" &&
-          (booking.details?.listingCategory === "drivers" || booking.details?.category === "drivers") &&
-          booking.details?.listingId ? (
-            <DriverReviewPanel
-              bookingId={booking.id}
-              reviewsUrl={`/bookings/listing/${String(booking.details.listingId)}/reviews`}
-              token={token}
-            />
-          ) : null}
+        {isVendorView && booking.status === "COMPLETED" && (hasExistingRating || existingReview) ? (
+          <section id="reviews" className="mt-6 border-t border-slate-200 pt-5">
+            <h2 className="text-lg font-semibold text-slate-900">Customer Rating &amp; Review</h2>
+            <div className="mt-3 rounded-xl bg-amber-50 p-4 ring-1 ring-amber-200">
+              {hasExistingRating ? (
+                <p className="text-xl font-bold text-amber-600">
+                  {"★".repeat(existingRating)}{"☆".repeat(5 - existingRating)}{" "}
+                  <span className="ml-1 text-sm text-slate-700">{existingRating.toFixed(1)} / 5</span>
+                </p>
+              ) : null}
+              {existingReview ? <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{existingReview}</p> : null}
+            </div>
+          </section>
+        ) : null}
+        {!isVendorView && booking.status === "COMPLETED" && reviewsUrl ? (
+          <ServiceReviewPanel
+            bookingId={booking.id}
+            reviewsUrl={reviewsUrl}
+            token={token}
+            initialRating={hasExistingRating ? existingRating : null}
+            initialComment={existingReview}
+            onSubmitted={(nextRating, nextComment) =>
+              setBooking((current) =>
+                current
+                  ? {
+                      ...current,
+                      details: {
+                        ...(current.details ?? {}),
+                        customerRating: nextRating,
+                        customerReview: nextComment,
+                      },
+                    }
+                  : current,
+              )
+            }
+          />
+        ) : null}
       </article>
     </div>
   );
@@ -406,14 +463,20 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 
-function DriverReviewPanel({
+function ServiceReviewPanel({
   bookingId,
   reviewsUrl,
   token,
+  initialRating = null,
+  initialComment = "",
+  onSubmitted,
 }: {
   bookingId: string;
   reviewsUrl: string;
   token: string;
+  initialRating?: number | null;
+  initialComment?: string;
+  onSubmitted?: (rating: number, comment: string) => void;
 }) {
   const [reviews, setReviews] = useState<Array<{
     id: string;
@@ -423,11 +486,15 @@ function DriverReviewPanel({
     customerName?: string;
   }>>([]);
   const [average, setAverage] = useState(0);
-  const [rating, setRating] = useState(5);
-  const [comment, setComment] = useState("");
+  const [rating, setRating] = useState(initialRating ?? 5);
+  const [comment, setComment] = useState(initialComment);
   const [busy, setBusy] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [submitted, setSubmitted] = useState(initialRating != null);
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    if (initialRating != null) setSubmitted(true);
+  }, [initialRating]);
 
   async function loadReviews() {
     const result = await api<{
@@ -454,7 +521,8 @@ function DriverReviewPanel({
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (comment.trim().length < 3) {
+    const text = comment.trim();
+    if (text.length < 3) {
       setMessage("Please write at least 3 characters.");
       return;
     }
@@ -464,10 +532,11 @@ function DriverReviewPanel({
       await api(`/bookings/${bookingId}/reviews`, {
         method: "POST",
         token,
-        body: JSON.stringify({ rating, comment: comment.trim() }),
+        body: JSON.stringify({ rating, comment: text }),
       });
       setSubmitted(true);
       setMessage("Thank you! Your review was submitted.");
+      onSubmitted?.(rating, text);
       await loadReviews();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not submit review.");
@@ -477,17 +546,17 @@ function DriverReviewPanel({
   }
 
   return (
-    <section className="mt-6 border-t border-slate-200 pt-5">
-      <h2 className="text-lg font-semibold text-slate-900">Driver Reviews</h2>
+    <section id="reviews" className="mt-6 border-t border-slate-200 pt-5">
+      <h2 className="text-lg font-semibold text-slate-900">Service Rating &amp; Reviews</h2>
       <div className="mt-3 rounded-xl bg-slate-50 p-4 text-center">
         <p className="text-2xl font-bold text-amber-500">★ {average.toFixed(1)} / 5</p>
-        <p className="text-xs text-slate-500">{reviews.length} customer reviews</p>
+        <p className="text-xs text-slate-500">{reviews.length} customer review{reviews.length === 1 ? "" : "s"}</p>
       </div>
 
       {!submitted ? (
         <form onSubmit={submit} className="mt-4 space-y-3 rounded-xl border border-slate-200 p-4">
-          <p className="text-sm font-semibold">Rate your driver</p>
-          <div className="flex gap-2" role="group" aria-label="Driver rating">
+          <p className="text-sm font-semibold">Rate your service experience</p>
+          <div className="flex gap-2" role="group" aria-label="Service rating">
             {Array.from({ length: 5 }).map((_, index) => (
               <button
                 key={index}
@@ -507,7 +576,7 @@ function DriverReviewPanel({
             rows={3}
             value={comment}
             onChange={(event) => setComment(event.target.value)}
-            placeholder="Share your experience with the driver..."
+            placeholder="Share your experience with this service..."
             className="w-full rounded-xl border border-slate-300 p-3 text-sm"
           />
           <button
@@ -518,6 +587,14 @@ function DriverReviewPanel({
             {busy ? "Submitting..." : "Submit Review"}
           </button>
         </form>
+      ) : initialRating != null ? (
+        <div className="mt-4 rounded-xl bg-amber-50 p-4 ring-1 ring-amber-200">
+          <p className="text-sm font-semibold text-slate-900">Your rating</p>
+          <p className="mt-1 text-lg text-amber-500">
+            {"★".repeat(initialRating)}{"☆".repeat(5 - initialRating)}
+          </p>
+          {initialComment ? <p className="mt-1.5 text-sm text-slate-700">{initialComment}</p> : null}
+        </div>
       ) : null}
 
       {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}

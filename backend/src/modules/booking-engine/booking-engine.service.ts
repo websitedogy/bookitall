@@ -42,8 +42,8 @@ import { isChildrenNotAllowed, parseMaxGuestsValue, parseRoomRates } from '../ho
 import { VerifyBookingAdvanceDto } from '../payments/dto/verify-booking-advance.dto';
 
 const VENDOR_RESPOND_MS = 5 * 60 * 1000;
-const VENDOR_PUSH_REMINDER_MS = 25_000;
-const VENDOR_PUSH_MAX_ALERTS = 6;
+const VENDOR_PUSH_REMINDER_MS = 20_000;
+const VENDOR_PUSH_MAX_ALERTS = 10;
 
 @Injectable()
 export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
@@ -477,10 +477,17 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     status: BookingStatus,
     note?: string,
   ) {
-    return this.locks.withLock(
-      REDIS_KEYS.bookingLock(`hotel-advance:${bookingId}`),
-      () => this.updateStatusUnderLock(actorId, role, bookingId, status, note),
-    );
+    try {
+      return await this.locks.withLock(
+        REDIS_KEYS.bookingLock(`hotel-advance:${bookingId}`),
+        () => this.updateStatusUnderLock(actorId, role, bookingId, status, note),
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === 'RESOURCE_LOCKED') {
+        throw new ConflictException('This booking is being updated right now. Please try again.');
+      }
+      throw error;
+    }
   }
 
   private async updateStatusUnderLock(
@@ -492,7 +499,8 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
   ) {
     const booking = await this.getById(bookingId);
     this.assertCanMutate(booking, actorId, role as UserRole);
-    if (role === UserRole.CUSTOMER && status !== BookingStatus.CANCELLED) {
+    const isVendorActor = booking.partnerId === actorId || booking.assigneeId === actorId;
+    if (!isPanelRole(role) && !isVendorActor && status !== BookingStatus.CANCELLED) {
       throw new ForbiddenException('Customers can only cancel');
     }
     const allowed = this.allowedTransitions(booking.status);
@@ -506,14 +514,23 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (booking.status === BookingStatus.PENDING && status === BookingStatus.CONFIRMED) {
       status = this.afterVendorAccept(booking);
     }
-    await this.transition(booking, status, actorId, note);
+    const resolvedNote =
+      note?.trim() ||
+      (status === BookingStatus.CANCELLED
+        ? isPanelRole(role)
+          ? 'Cancelled by admin'
+          : isVendorActor
+            ? 'Cancelled by vendor'
+            : 'Cancelled by customer'
+        : undefined);
+    await this.transition(booking, status, actorId, resolvedNote);
     if (status === BookingStatus.COMPLETED) {
       await this.closeCompletedSpecialSchedule(booking);
       await this.settle(booking);
     }
     if (status === BookingStatus.CANCELLED) {
       booking.cancelledAt = new Date();
-      booking.cancellationReason = note ?? 'Cancelled';
+      booking.cancellationReason = resolvedNote ?? 'Cancelled';
       await this.bookings.save(booking);
       await this.refundIfPaid(booking);
     }
@@ -667,11 +684,12 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
           driver.status === UserStatus.ACTIVE &&
           driver.verificationStatus === VerificationStatus.VERIFIED
         ) {
+          const canSeePhone = this.isConfirmedOrBeyond(booking.status);
           return {
             ...view,
             assignedDriver: {
               fullName: driver.fullName,
-              phone: driver.phone,
+              ...(canSeePhone ? { phone: driver.phone } : {}),
             },
           };
         }
@@ -702,6 +720,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     }
     if (!showDriverPhone) {
       delete details.driverPhone;
+      delete details.vendorPhone;
     }
     const view = Object.assign(Object.create(Object.getPrototypeOf(booking)) as Booking, booking, { details });
     return showCode ? view : this.hideCode(view);
@@ -777,7 +796,6 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
   private maySeeDriverPhone(booking: Booking, userId: string, role: string, asVendor = false) {
     if (isPanelRole(role)) return true;
     if (asVendor || booking.partnerId === userId || booking.assigneeId === userId) return true;
-    if (booking.details?.listingCategory !== 'drivers' && booking.details?.category !== 'drivers') return true;
     return this.isConfirmedOrBeyond(booking.status);
   }
 
@@ -1561,6 +1579,7 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       listingCategory: listing.category,
       listingImage: listing.photoUrls?.[0] ?? null,
       vendorName: listing.fields?.listedBy || listing.title,
+      ...(listing.mobileNumber ? { vendorPhone: listing.mobileNumber } : {}),
       ...(listing.category === 'drivers' ? { driverPhone: listing.mobileNumber || undefined } : {}),
     };
   }
@@ -1684,13 +1703,10 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (isPanelRole(role)) {
       return;
     }
-    if (role === UserRole.CUSTOMER && booking.customerId === actorId) {
+    if (booking.customerId === actorId) {
       return;
     }
-    if (role === UserRole.PARTNER && booking.partnerId === actorId) {
-      return;
-    }
-    if ((role === UserRole.DRIVER || role === UserRole.TECHNICIAN) && booking.assigneeId === actorId) {
+    if (booking.partnerId === actorId || booking.assigneeId === actorId) {
       return;
     }
     throw new ForbiddenException('Not allowed to update this booking');
@@ -1856,26 +1872,33 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     const booking = await this.getById(bookingId);
     if (booking.customerId !== customerId) throw new ForbiddenException('Only the booking customer can review');
     if (booking.status !== BookingStatus.COMPLETED) throw new BadRequestException('Only completed bookings can be reviewed');
-    if (booking.type === BookingType.HOTEL) throw new BadRequestException('Hotel reviews are not enabled in this flow');
     const isSpecialCab =
       booking.type === BookingType.CAB &&
       booking.details?.specialScheduleType === 'cabs';
 
     const listingId = isSpecialCab
       ? String(booking.details?.specialScheduleId ?? '')
-      : String(booking.details?.listingId ?? '');
+      : String(booking.details?.listingId ?? booking.details?.hotelId ?? booking.details?.tourId ?? booking.details?.serviceId ?? booking.details?.vehicleId ?? '');
 
     if (!listingId || !booking.partnerId) {
       throw new BadRequestException('This booking cannot be reviewed');
     }
     const existing = await this.reviews.findOne({ where: { bookingId } });
     if (existing) throw new ConflictException('This booking has already been reviewed');
+    const trimmedComment = String(comment ?? '').trim().slice(0, 1000);
     const review = this.reviews.create({
       bookingId, listingId, customerId, vendorId: booking.partnerId,
-      rating, comment: String(comment ?? '').trim().slice(0, 1000),
+      rating, comment: trimmedComment,
     });
     try {
-      return await this.reviews.save(review);
+      const saved = await this.reviews.save(review);
+      booking.details = {
+        ...(booking.details ?? {}),
+        customerRating: rating,
+        customerReview: trimmedComment,
+      };
+      await this.bookings.save(booking);
+      return saved;
     } catch (error) {
       if ((error as { code?: string })?.code === '23505') {
         throw new ConflictException('This booking has already been reviewed');
@@ -1909,13 +1932,23 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
   }
 
   async listReviews(listingId: string) {
-    const rows = await this.reviews.find({
-      where: { listingId },
-      order: { createdAt: 'DESC' },
-    });
+    const rows = await this.reviews
+      .createQueryBuilder('review')
+      .leftJoin('users', 'customer', 'customer.id = review.customer_id')
+      .select([
+        'review.id AS id',
+        'review.rating AS rating',
+        'review.comment AS comment',
+        'review.created_at AS "createdAt"',
+        'customer.full_name AS "customerName"',
+        'customer.avatar_url AS "customerAvatar"',
+      ])
+      .where('review.listing_id = :listingId', { listingId })
+      .orderBy('review.created_at', 'DESC')
+      .getRawMany();
     const count = rows.length;
     const averageRating = count
-      ? Number((rows.reduce((sum, row) => sum + row.rating, 0) / count).toFixed(1))
+      ? Number((rows.reduce((sum, row) => sum + Number(row.rating), 0) / count).toFixed(1))
       : 0;
     return { reviews: rows, count, averageRating };
   }

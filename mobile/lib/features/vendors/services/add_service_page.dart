@@ -47,7 +47,7 @@ class _AddServicePageState extends State<AddServicePage> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final items = ServiceCatalog.visible.where((service) => !ClaimedCategories.has(service.id)).toList(growable: false);
+    final items = ServiceCatalog.visible.toList(growable: false);
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final rows = <List<ServiceItem>>[];
     for (var i = 0; i < items.length; i += 2) {
@@ -214,12 +214,6 @@ class _FitCategoryCell extends StatelessWidget {
 
 void openVendorForm(BuildContext context, ServiceItem service) {
   if (!ServiceCatalog.isEnabled(service.id)) return;
-  if (ClaimedCategories.has(service.id)) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('You already listed this service')),
-    );
-    return;
-  }
   if (service.id == 'electrician') {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const ElectricianRegistrationPage()),

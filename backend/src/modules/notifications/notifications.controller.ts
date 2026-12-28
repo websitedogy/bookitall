@@ -38,6 +38,11 @@ export class NotificationsController {
     return this.notifications.removePush(userId, dto);
   }
 
+  @Post('push/test')
+  testPush(@CurrentUser('id') userId: string) {
+    return this.notifications.testPush(userId);
+  }
+
   @Patch('read-all')
   readAll(@CurrentUser('id') userId: string) {
     return this.notifications.markAllRead(userId);

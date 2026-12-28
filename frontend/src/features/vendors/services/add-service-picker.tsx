@@ -10,13 +10,9 @@ import { useClaimedCategories } from "./use-claimed-categories";
 export function AddServicePicker() {
   const { visibleNav, isEnabled } = useServiceCatalog();
   const { claimed } = useClaimedCategories();
-  const items = visibleNav.filter((service) => {
-    if (service.id === "public-transport" || service.id === "goods-transport") return true;
-    if (service.id === "cloud-kitchen") return !claimed.has("cloud-kitchen") || !claimed.has("local-shops");
-    return !claimed.has(service.id);
-  });
+  const items = [...visibleNav];
   const packersMovers = SERVICE_NAV.find((service) => service.id === "packers-movers");
-  if (packersMovers && isEnabled("packers-movers") && !claimed.has("packers-movers")) {
+  if (packersMovers && isEnabled("packers-movers") && !items.some((s) => s.id === "packers-movers")) {
     items.push(packersMovers);
   }
 
@@ -35,8 +31,7 @@ export function AddServicePicker() {
       {items.length === 0 ? (
         <div className="flex flex-1 flex-col items-start justify-center px-4 py-10 md:px-0">
           <p className="max-w-md text-sm leading-6 text-[var(--text-muted)]">
-            Services you already posted are hidden here. Public Transport and Goods Transport stay available for
-            additional vehicles. Open My Services to check review status.
+            No services are currently enabled for registration. Open My Services to check review status.
           </p>
           <Link href="/vendors/posts" className="mt-5 text-sm font-medium text-[var(--primary)]">
             View My Services
@@ -44,13 +39,23 @@ export function AddServicePicker() {
         </div>
       ) : (
         <ul className="grid min-h-0 flex-1 auto-rows-fr grid-cols-2 md:mt-6 md:flex-none md:auto-rows-auto md:grid-cols-4 md:grid-rows-none md:gap-x-3 md:gap-y-6 lg:grid-cols-6">
-          {items.map((service, index) => (
+          {items.map((service, index) => {
+            const alreadyListed =
+              service.id === "cloud-kitchen"
+                ? claimed.has("cloud-kitchen") || claimed.has("local-shops")
+                : claimed.has(service.id);
+            return (
             <li key={service.id} className="min-h-0 min-w-0 border-b border-r border-[var(--border)] [&:nth-child(2n)]:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 md:border-0">
               <Link
                 href={`/vendors/services/${service.id}`}
                 prefetch
-                className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-1 px-1.5 py-1 text-center active:bg-[var(--background-blue)] md:gap-2 md:rounded-3xl md:px-2 md:py-3 md:hover:bg-transparent"
+                className="relative flex h-full min-h-0 w-full flex-col items-center justify-center gap-1 px-1.5 py-1 text-center active:bg-[var(--background-blue)] md:gap-2 md:rounded-3xl md:px-2 md:py-3 md:hover:bg-transparent"
               >
+                {alreadyListed ? (
+                  <span className="absolute right-1.5 top-1.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-emerald-700 ring-1 ring-emerald-200 md:right-2 md:top-2">
+                    + Add
+                  </span>
+                ) : null}
                 <span className="inline-flex h-9 w-9 max-h-[46%] max-w-full shrink-0 items-center justify-center md:h-24 md:w-24 md:max-h-none md:max-w-none">
                   <CategoryArt
                     id={service.id}
@@ -64,7 +69,8 @@ export function AddServicePicker() {
                 </span>
               </Link>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </div>

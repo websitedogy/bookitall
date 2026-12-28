@@ -447,7 +447,7 @@ function ChipList({ label, items }: { label: string; items: string[] }) {
 
 function ReviewsPanel({ count, listingId }: { count: number; listingId: string }) {
   const user = useAuth((s) => s.user);
-  const [reviews, setReviews] = useState<Array<{ id: string; rating: number; comment: string; createdAt: string }>>([]);
+  const [reviews, setReviews] = useState<Array<{ id: string; rating: number; comment: string; createdAt: string; customerName?: string }>>([]);
   const [average, setAverage] = useState(0);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
@@ -527,6 +527,9 @@ function ReviewsPanel({ count, listingId }: { count: number; listingId: string }
       {reviews.length ? reviews.map((review) => (
         <article key={review.id} className="rounded-xl border border-[#efe6d4] p-3">
           <div className="flex items-center gap-1">
+            {review.customerName ? (
+              <span className="mr-2 text-xs font-semibold text-[#12241f]">{review.customerName}</span>
+            ) : null}
             {Array.from({ length: 5 }).map((_, i) => <Star key={i} className={`h-3.5 w-3.5 ${i < review.rating ? "fill-[#e6a23c] text-[#e6a23c]" : "text-[#eadfcd]"}`} />)}
             <span className="ml-auto text-xs text-[#7a6a52]">{new Date(review.createdAt).toLocaleDateString()}</span>
           </div>

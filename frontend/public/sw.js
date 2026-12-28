@@ -1,4 +1,4 @@
-const CACHE = "bookitall-shell-v7";
+const CACHE = "bookitall-shell-v8";
 const OFFLINE_URL = "/offline.html";
 const ORDER_SOUND_URL = "/sounds/order-alert.wav";
 
@@ -76,12 +76,14 @@ async function showVendorPush(event) {
   await notifyOnce(data, data.tag || `vendor-order-${Date.now()}`);
 
   if (data.ring) {
-    // One clean follow-up wake inside this push event; the backend scheduler
-    // sends additional high-urgency pushes while the booking stays pending.
-    await wait(10_000);
-    if (token !== ringToken) return;
-    if (await appIsStrictlyFocusedNow()) return;
-    await notifyOnce(data, `${data.tag || "vendor-order"}-retry`);
+    // Send follow-up high-priority OS notifications while keeping the push event alive;
+    // the backend scheduler also sends high-urgency pushes every 20 seconds while pending.
+    for (const delay of [8_000, 10_000]) {
+      await wait(delay);
+      if (token !== ringToken) return;
+      if (await appIsStrictlyFocusedNow()) return;
+      await notifyOnce(data, `${data.tag || "vendor-order"}-retry-${delay}`);
+    }
   }
 }
 
@@ -96,28 +98,32 @@ async function appIsStrictlyFocusedNow() {
 
 async function notifyOnce(data, tag) {
   const title = data.title || "New order";
-  const options = {
+  const isRing = Boolean(data.ring);
+  const baseOptions = {
     body: data.body || "Open Book It All to accept the order",
     icon: "/icons/icon-192.png",
     badge: "/icons/icon-192.png",
-    data: { url: data.url || "/vendors/my-orders", ring: Boolean(data.ring) },
+    data: { url: data.url || "/vendors/my-orders", ring: isRing },
     tag,
     renotify: true,
     requireInteraction: true,
-    vibrate: [500, 150, 500, 150, 500, 150, 900],
-    sound: ORDER_SOUND_URL,
+    vibrate: isRing ? [800, 200, 800, 200, 800, 200, 1200] : [300, 120, 300],
     silent: false,
     timestamp: Date.now(),
   };
-  try {
-    await self.registration.showNotification(title, options);
-  } catch {
-    delete options.sound;
+  const candidates = [
+    { ...baseOptions, sound: ORDER_SOUND_URL, actions: isRing ? [{ action: "open", title: "Open order" }] : undefined },
+    { ...baseOptions, actions: isRing ? [{ action: "open", title: "Open order" }] : undefined },
+    baseOptions,
+    { body: baseOptions.body, icon: baseOptions.icon, badge: baseOptions.badge, data: baseOptions.data, tag },
+  ];
+  for (const options of candidates) {
     try {
+      if (!options.actions) delete options.actions;
       await self.registration.showNotification(title, options);
+      return;
     } catch {
-      delete options.renotify;
-      await self.registration.showNotification(title, options);
+      // Try next compatible notification payload shape.
     }
   }
 }

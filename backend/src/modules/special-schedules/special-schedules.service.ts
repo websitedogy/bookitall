@@ -89,7 +89,7 @@ export class SpecialSchedulesService implements OnModuleInit {
     const bookedIds = new Set(bookedRows.map((row) => row.scheduleId));
     return rows
       .filter((row) => !bookedIds.has(row.id))
-      .map((row) => this.goodsScheduleSummary(row));
+      .map((row) => this.goodsScheduleSummary(row, false));
   }
 
   async listMine(
@@ -328,7 +328,7 @@ export class SpecialSchedulesService implements OnModuleInit {
       .getOne();
   }
 
-  private goodsScheduleSummary(schedule: GoodsTransportSchedule) {
+  private goodsScheduleSummary(schedule: GoodsTransportSchedule, includePhone = true) {
     const listing = schedule.listing;
     const fields = listing?.fields ?? {};
     return {
@@ -343,7 +343,7 @@ export class SpecialSchedulesService implements OnModuleInit {
       vehicleNumber: fields.vehicleNumber ?? null,
       loadCapacity: fields.loadCapacity ?? null,
       partnerName: listing?.title ?? 'Goods Transport vendor',
-      mobileNumber: listing?.mobileNumber ?? null,
+      mobileNumber: includePhone ? listing?.mobileNumber ?? null : null,
       fromPlace: schedule.fromPlace,
       toPlace: schedule.toPlace,
       departureAt: schedule.departureAt,

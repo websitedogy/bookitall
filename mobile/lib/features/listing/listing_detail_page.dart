@@ -200,6 +200,21 @@ class _ListingDetailPageState extends State<ListingDetailPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              if (!isOwner && phone.isEmpty)
+                                Container(
+                                  width: double.infinity,
+                                  margin: const EdgeInsets.only(bottom: 14),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF0F9FF),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: const Color(0xFFBAE6FD)),
+                                  ),
+                                  child: const Text(
+                                    'Mobile number stays hidden until your booking is confirmed.',
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF0C4A6E)),
+                                  ),
+                                ),
                               if (isOwner)
                                 Container(
                                   width: double.infinity,

@@ -16,6 +16,18 @@ class BookingDetailPage extends StatefulWidget {
 class _BookingDetailPageState extends State<BookingDetailPage> {
   BookingSummary? _booking;
   bool _loading = true;
+  bool _busy = false;
+  String _error = '';
+  int _rating = 5;
+  final _commentController = TextEditingController();
+  bool _reviewSubmitted = false;
+  String _reviewMessage = '';
+
+  @override
+  void dispose() {
+    _commentController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -36,6 +48,82 @@ class _BookingDetailPageState extends State<BookingDetailPage> {
       if (!mounted) return;
       setState(() => _loading = false);
     }
+  }
+
+  Future<void> _cancel() async {
+    final booking = _booking;
+    if (booking == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel booking'),
+        content: const Text('Are you sure you want to cancel this booking?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Yes, cancel', style: TextStyle(color: Color(0xFFB91C1C))),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = '';
+    });
+    try {
+      final updated = await cancelBooking(booking.id);
+      BookingsRefresh.bump();
+      if (!mounted) return;
+      setState(() {
+        _booking = updated;
+        _busy = false;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _error = err.toString().replaceFirst('Exception: ', '');
+        _busy = false;
+      });
+    }
+  }
+
+  Future<void> _submitReview() async {
+    final booking = _booking;
+    if (booking == null) return;
+    final comment = _commentController.text.trim();
+    if (comment.length < 3) {
+      setState(() => _reviewMessage = 'Please write at least 3 characters.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _reviewMessage = '';
+    });
+    try {
+      await submitBookingReview(booking.id, _rating, comment);
+      if (!mounted) return;
+      setState(() {
+        _reviewSubmitted = true;
+        _reviewMessage = 'Thank you! Your review was submitted.';
+        _busy = false;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _reviewMessage = err.toString().replaceFirst('Exception: ', '');
+        _busy = false;
+      });
+    }
+  }
+
+  bool _canCancel(String status) {
+    return status == 'AWAITING_PAYMENT' ||
+        status == 'PENDING' ||
+        status == 'CONFIRMED' ||
+        status == 'ASSIGNED' ||
+        status == 'IN_PROGRESS';
   }
 
   @override
@@ -78,6 +166,77 @@ class _BookingDetailPageState extends State<BookingDetailPage> {
                             Text(booking.completionOtp!, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: 8)),
                             const SizedBox(height: 6),
                             const Text('Tell this to the vendor when the work is finished.', style: TextStyle(color: Color(0xFF5B6E68), height: 1.35)),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (_error.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(_error, style: const TextStyle(color: Color(0xFFB91C1C), fontWeight: FontWeight.w600)),
+                    ],
+                    if (_canCancel(booking.status)) ...[
+                      const SizedBox(height: 16),
+                      OutlinedButton(
+                        onPressed: _busy ? null : _cancel,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFB91C1C),
+                          side: const BorderSide(color: Color(0xFFFECACA)),
+                          minimumSize: const Size.fromHeight(48),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: Text(_busy ? 'Cancelling...' : 'Cancel booking'),
+                      ),
+                    ],
+                    if (booking.status == 'COMPLETED') ...[
+                      const SizedBox(height: 20),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Rate & Review Service', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                            if (!_reviewSubmitted) ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                children: List.generate(5, (i) {
+                                  return IconButton(
+                                    onPressed: () => setState(() => _rating = i + 1),
+                                    icon: Icon(
+                                      i < _rating ? Icons.star : Icons.star_border,
+                                      color: Colors.amber,
+                                      size: 32,
+                                    ),
+                                  );
+                                }),
+                              ),
+                              TextField(
+                                controller: _commentController,
+                                maxLines: 3,
+                                decoration: const InputDecoration(
+                                  hintText: 'Share your experience with this service...',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              FilledButton(
+                                onPressed: _busy ? null : _submitReview,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.primary,
+                                  minimumSize: const Size.fromHeight(46),
+                                  shape: const StadiumBorder(),
+                                ),
+                                child: Text(_busy ? 'Submitting...' : 'Submit Review'),
+                              ),
+                            ],
+                            if (_reviewMessage.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(_reviewMessage, style: const TextStyle(color: AppColors.textMuted)),
+                            ],
                           ],
                         ),
                       ),

@@ -20,7 +20,9 @@ export const LOCAL_MARKET_FORMS = [
 
 export function LocalMarketChoices({ respectClaims = false }: { respectClaims?: boolean }) {
   const { claimed } = useClaimedCategories();
-  const items = LOCAL_MARKET_FORMS.filter((item) => !respectClaims || !claimed.has(item.id));
+  const items = LOCAL_MARKET_FORMS;
+  void respectClaims;
+  void claimed;
 
   if (!items.length) {
     return (
