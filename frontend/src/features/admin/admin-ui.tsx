@@ -495,6 +495,95 @@ export type AdminMenuSection = {
   items: AdminMenuItem[];
 };
 
+export type AdminSectionStyle = {
+  sidebarHeader: string;
+  sidebarDot: string;
+  cardHeader: string;
+  cardDot: string;
+  cardRing: string;
+  cardAccent: string;
+};
+
+const DEFAULT_SECTION_STYLE: AdminSectionStyle = {
+  sidebarHeader: "border-emerald-400 bg-emerald-500/15 text-emerald-300",
+  sidebarDot: "bg-emerald-400",
+  cardHeader: "bg-emerald-100 text-emerald-950 ring-emerald-200",
+  cardDot: "bg-emerald-600",
+  cardRing: "ring-emerald-200",
+  cardAccent: "border-t-emerald-500",
+};
+
+export const ADMIN_SECTION_STYLES: Record<string, AdminSectionStyle> = {
+  catalog: {
+    sidebarHeader: "border-emerald-400 bg-emerald-500/15 text-emerald-300",
+    sidebarDot: "bg-emerald-400",
+    cardHeader: "bg-emerald-100 text-emerald-950 ring-emerald-200",
+    cardDot: "bg-emerald-600",
+    cardRing: "ring-emerald-200",
+    cardAccent: "border-t-emerald-500",
+  },
+  people: {
+    sidebarHeader: "border-sky-400 bg-sky-500/15 text-sky-300",
+    sidebarDot: "bg-sky-400",
+    cardHeader: "bg-sky-100 text-sky-950 ring-sky-200",
+    cardDot: "bg-sky-600",
+    cardRing: "ring-sky-200",
+    cardAccent: "border-t-sky-500",
+  },
+  money: {
+    sidebarHeader: "border-amber-400 bg-amber-500/15 text-amber-300",
+    sidebarDot: "bg-amber-400",
+    cardHeader: "bg-amber-100 text-amber-950 ring-amber-200",
+    cardDot: "bg-amber-600",
+    cardRing: "ring-amber-200",
+    cardAccent: "border-t-amber-500",
+  },
+  support: {
+    sidebarHeader: "border-violet-400 bg-violet-500/15 text-violet-300",
+    sidebarDot: "bg-violet-400",
+    cardHeader: "bg-violet-100 text-violet-950 ring-violet-200",
+    cardDot: "bg-violet-600",
+    cardRing: "ring-violet-200",
+    cardAccent: "border-t-violet-500",
+  },
+  vendors: {
+    sidebarHeader: "border-teal-400 bg-teal-500/15 text-teal-300",
+    sidebarDot: "bg-teal-400",
+    cardHeader: "bg-teal-100 text-teal-950 ring-teal-200",
+    cardDot: "bg-teal-600",
+    cardRing: "ring-teal-200",
+    cardAccent: "border-t-teal-500",
+  },
+  posts: {
+    sidebarHeader: "border-rose-400 bg-rose-500/15 text-rose-300",
+    sidebarDot: "bg-rose-400",
+    cardHeader: "bg-rose-100 text-rose-950 ring-rose-200",
+    cardDot: "bg-rose-600",
+    cardRing: "ring-rose-200",
+    cardAccent: "border-t-rose-500",
+  },
+  services: {
+    sidebarHeader: "border-indigo-400 bg-indigo-500/15 text-indigo-300",
+    sidebarDot: "bg-indigo-400",
+    cardHeader: "bg-indigo-100 text-indigo-950 ring-indigo-200",
+    cardDot: "bg-indigo-600",
+    cardRing: "ring-indigo-200",
+    cardAccent: "border-t-indigo-500",
+  },
+  orders: {
+    sidebarHeader: "border-orange-400 bg-orange-500/15 text-orange-300",
+    sidebarDot: "bg-orange-400",
+    cardHeader: "bg-orange-100 text-orange-950 ring-orange-200",
+    cardDot: "bg-orange-600",
+    cardRing: "ring-orange-200",
+    cardAccent: "border-t-orange-500",
+  },
+};
+
+export function adminSectionStyle(id: string): AdminSectionStyle {
+  return ADMIN_SECTION_STYLES[id] ?? DEFAULT_SECTION_STYLE;
+}
+
 function menuCount(value: number | undefined) {
   return value ?? 0;
 }

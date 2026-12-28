@@ -7,7 +7,7 @@ import { ArrowLeft, LayoutDashboard, LogOut, Menu, X } from "lucide-react";
 import { useAdminAuth, useAdminAuthHydrated, isPanelRole, isSuperAdmin } from "@/features/auth/store";
 import { AdminTopbar } from "@/features/admin/admin-topbar";
 import { CategoryArt } from "@/features/home/components/category-art";
-import { visibleAdminMenu } from "@/features/admin/admin-ui";
+import { adminSectionStyle, visibleAdminMenu } from "@/features/admin/admin-ui";
 import { api } from "@/shared/lib/api";
 
 function isActive(pathname: string, search: URLSearchParams, href: string) {
@@ -47,34 +47,42 @@ function NavLinks({ onClick, superAdmin, permissions }: {
         <LayoutDashboard className="h-4 w-4 shrink-0" />
         Overview
       </Link>
-      {sections.map((section) => (
-        <div key={section.id} className="pt-3">
-          <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">{section.label}</p>
-          <div className="space-y-0.5">
-            {section.items.map((item) => {
-              const active = isActive(pathname, search, item.href);
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={onClick}
-                  className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                    active ? "bg-white/10 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white"
-                  }`}
-                >
-                  {item.artId ? (
-                    <CategoryArt id={item.artId} size={16} className="h-4 w-4" />
-                  ) : (
-                    <Icon className="h-4 w-4 shrink-0" />
-                  )}
-                  <span className="truncate">{item.label}</span>
-                </Link>
-              );
-            })}
+      {sections.map((section) => {
+        const style = adminSectionStyle(section.id);
+        return (
+          <div key={section.id} className="mt-3 border-t border-white/10 pt-3">
+            <p
+              className={`mb-1.5 flex items-center gap-2 rounded-lg border-l-[3px] px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.14em] ${style.sidebarHeader}`}
+            >
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${style.sidebarDot}`} aria-hidden />
+              {section.label}
+            </p>
+            <div className="space-y-0.5">
+              {section.items.map((item) => {
+                const active = isActive(pathname, search, item.href);
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={onClick}
+                    className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
+                      active ? "bg-white/10 text-white" : "text-slate-300 hover:bg-white/5 hover:text-white"
+                    }`}
+                  >
+                    {item.artId ? (
+                      <CategoryArt id={item.artId} size={16} className="h-4 w-4" />
+                    ) : (
+                      <Icon className="h-4 w-4 shrink-0" />
+                    )}
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </nav>
   );
 }

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/shared/lib/api";
 import { useAdminAuth, isSuperAdmin } from "@/features/auth/store";
 import { AdminHeader } from "@/features/admin/admin-shell";
-import { DashBox, visibleAdminMenu } from "@/features/admin/admin-ui";
+import { adminSectionStyle, DashBox, visibleAdminMenu } from "@/features/admin/admin-ui";
 import type { DashboardCounts } from "@/features/admin/types";
 
 const empty: DashboardCounts = {
@@ -49,9 +49,20 @@ export default function AdminHomePage() {
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
         {sections.map((section) => {
           const wide = section.items.length >= 4 || section.id === "posts";
+          const style = adminSectionStyle(section.id);
           return (
-            <section key={section.id} className={`rounded-2xl bg-white p-3 ring-1 ring-emerald-100 ${wide ? "xl:col-span-2" : ""}`}>
-              <h2 className="mb-2.5 px-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-emerald-800">{section.label}</h2>
+            <section
+              key={section.id}
+              className={`rounded-2xl border-t-4 bg-white p-3.5 shadow-sm ring-1 ${style.cardAccent} ${style.cardRing} ${wide ? "xl:col-span-2" : ""}`}
+            >
+              <div className="mb-3 flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                <h2
+                  className={`inline-flex items-center gap-2 rounded-lg px-2.5 py-1 text-xs font-extrabold uppercase tracking-[0.12em] ring-1 ${style.cardHeader}`}
+                >
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${style.cardDot}`} aria-hidden />
+                  {section.label}
+                </h2>
+              </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
                 {section.items.map((item) => (
                   <DashBox
