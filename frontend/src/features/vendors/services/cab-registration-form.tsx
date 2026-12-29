@@ -30,7 +30,8 @@ import {
   type CoverageType,
   type VehicleQuote,
 } from "./cab-form-data";
-import { useDraftFiles, useDraftState } from "./use-vendor-form-draft";
+import { clearVendorDraft, useDraftFiles, useDraftState } from "./use-vendor-form-draft";
+import { compressUploadFile, uploadErrorMessage } from "./compress-upload";
 
 const inputClass =
   "mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-[#f8fafc] px-3.5 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-[var(--primary)] focus:bg-white focus:ring-2 focus:ring-[var(--primary-soft)]";
@@ -224,11 +225,11 @@ export function CabRegistrationForm() {
       body.append("driverMobile", driverMobile.replace(/\s/g, ""));
       body.append("drivingExperience", drivingExperience);
       body.append("documents", documents.join(", "));
-      if (licenseFile[0]) body.append("license", licenseFile[0]);
-      if (rcFile[0]) body.append("rc", rcFile[0]);
-      if (insuranceFile[0]) body.append("insurance", insuranceFile[0]);
-      if (pucFile[0]) body.append("puc", pucFile[0]);
-      if (permitFile[0]) body.append("permit", permitFile[0]);
+      if (licenseFile[0]) body.append("license", await compressUploadFile(licenseFile[0]));
+      if (rcFile[0]) body.append("rc", await compressUploadFile(rcFile[0]));
+      if (insuranceFile[0]) body.append("insurance", await compressUploadFile(insuranceFile[0]));
+      if (pucFile[0]) body.append("puc", await compressUploadFile(pucFile[0]));
+      if (permitFile[0]) body.append("permit", await compressUploadFile(permitFile[0]));
       body.append("bookingMode", bookingMode);
       body.append("advanceNotice", advanceNotice);
       body.append("emergency", emergency);
@@ -251,7 +252,8 @@ export function CabRegistrationForm() {
       if (lat != null) body.append("latitude", String(lat));
       if (lng != null) body.append("longitude", String(lng));
       body.append("listedBy", user?.fullName ?? "");
-      for (const photo of workPhotos.slice(0, 10)) body.append("photos", photo);
+      const compressedPhotos = await Promise.all(workPhotos.slice(0, 10).map(compressUploadFile));
+      for (const photo of compressedPhotos) body.append("photos", photo);
 
       const res = await authFetch("/vendor-listings/cabs", { method: "POST", token, body });
       const json = (await res.json().catch(() => ({}))) as {
@@ -260,9 +262,10 @@ export function CabRegistrationForm() {
         data?: { title?: string };
       };
       if (!res.ok) {
-        const text = Array.isArray(json.message) ? json.message.join(", ") : json.message ?? "Could not submit";
-        throw new ApiError(text, res.status);
+        const raw = Array.isArray(json.message) ? json.message.join(", ") : json.message ?? "Could not submit";
+        throw new ApiError(uploadErrorMessage(res.status, raw), res.status);
       }
+      clearVendorDraft("cabs", user?.id);
       setSaved(json.data?.title || name.trim());
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {

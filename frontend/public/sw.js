@@ -1,4 +1,4 @@
-const CACHE = "bookitall-shell-v9";
+const CACHE = "bookitall-shell-v10";
 const OFFLINE_URL = "/offline.html";
 const ORDER_SOUND_URL = "/sounds/order-alert.wav";
 const NOTIFICATION_ICON = "/icons/icon-192.png";

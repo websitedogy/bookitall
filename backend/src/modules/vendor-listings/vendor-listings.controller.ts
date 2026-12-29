@@ -70,13 +70,14 @@ export class VendorListingsController {
       permit?: { filename: string }[];
     } = {},
   ) {
-    const photoUrls = (files.photos ?? []).map((file) => `/uploads/listings/${file.filename}`);
+    const safeFiles = files ?? {};
+    const photoUrls = (safeFiles.photos ?? []).map((file) => `/uploads/listings/${file.filename}`);
     const fields = { ...(body as Record<string, string>) };
-    if (files.license?.[0]) fields.licenseDocument = `/uploads/listings/${files.license[0].filename}`;
-    if (files.rc?.[0]) fields.rcDocument = `/uploads/listings/${files.rc[0].filename}`;
-    if (files.insurance?.[0]) fields.insuranceDocument = `/uploads/listings/${files.insurance[0].filename}`;
-    if (files.puc?.[0]) fields.pucDocument = `/uploads/listings/${files.puc[0].filename}`;
-    if (files.permit?.[0]) fields.permitDocument = `/uploads/listings/${files.permit[0].filename}`;
+    if (safeFiles.license?.[0]) fields.licenseDocument = `/uploads/listings/${safeFiles.license[0].filename}`;
+    if (safeFiles.rc?.[0]) fields.rcDocument = `/uploads/listings/${safeFiles.rc[0].filename}`;
+    if (safeFiles.insurance?.[0]) fields.insuranceDocument = `/uploads/listings/${safeFiles.insurance[0].filename}`;
+    if (safeFiles.puc?.[0]) fields.pucDocument = `/uploads/listings/${safeFiles.puc[0].filename}`;
+    if (safeFiles.permit?.[0]) fields.permitDocument = `/uploads/listings/${safeFiles.permit[0].filename}`;
     return this.listings.create(userId, category, fields, photoUrls);
   }
 

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
@@ -14,7 +14,7 @@ import { RemovePushSubscriptionDto, SavePushSubscriptionDto, VendorPushPayload }
 const LOCAL_VAPID_FILE = '.vapid-local.json';
 
 @Injectable()
-export class NotificationsService {
+export class NotificationsService implements OnModuleInit {
   private readonly logger = new Logger(NotificationsService.name);
   private vapidReady = false;
   private publicKey = '';
@@ -26,6 +26,10 @@ export class NotificationsService {
     private readonly config: ConfigService,
   ) {
     this.initVapid();
+  }
+
+  async onModuleInit() {
+    await this.ensurePersistentVapid();
   }
 
   create(userId: string, type: NotificationType, title: string, body: string, metadata?: Record<string, unknown>) {
@@ -145,7 +149,6 @@ export class NotificationsService {
             {
               TTL: payload.ring ? 300 : 600,
               urgency: 'high',
-              headers: payload.ring ? { Urgency: 'high' } : undefined,
             },
           );
           sent += 1;
@@ -166,6 +169,11 @@ export class NotificationsService {
     return { sent, total: rows.length };
   }
 
+  async getPushStatus(userId: string) {
+    const count = await this.pushes.count({ where: { userId } });
+    return { ready: this.vapidReady, count };
+  }
+
   testPush(userId: string) {
     return this.pushToUser(userId, {
       title: 'Test order alert',
@@ -174,6 +182,54 @@ export class NotificationsService {
       tag: `test-alert-${Date.now()}`,
       ring: true,
     });
+  }
+
+  private async ensurePersistentVapid() {
+    const subject = this.config.get<string>('VAPID_SUBJECT')?.trim() || 'mailto:hello@bookitall.com';
+    const envPublic = this.config.get<string>('VAPID_PUBLIC_KEY')?.trim() || '';
+    const envPrivate = this.config.get<string>('VAPID_PRIVATE_KEY')?.trim() || '';
+    if (envPublic && envPrivate) {
+      webpush.setVapidDetails(subject, envPublic, envPrivate);
+      this.publicKey = envPublic;
+      this.vapidReady = true;
+      return;
+    }
+    try {
+      await this.notes.manager.query(`
+        CREATE TABLE IF NOT EXISTS app_vapid_keys (
+          id integer PRIMARY KEY,
+          public_key text NOT NULL,
+          private_key text NOT NULL,
+          updated_at timestamptz NOT NULL DEFAULT now()
+        )
+      `);
+      const rows = (await this.notes.manager.query(
+        `SELECT public_key AS "publicKey", private_key AS "privateKey" FROM app_vapid_keys WHERE id = 1 LIMIT 1`,
+      )) as Array<{ publicKey?: string; privateKey?: string }>;
+      if (rows[0]?.publicKey && rows[0]?.privateKey) {
+        webpush.setVapidDetails(subject, rows[0].publicKey, rows[0].privateKey);
+        this.publicKey = rows[0].publicKey;
+        this.vapidReady = true;
+        try {
+          writeFileSync(join(process.cwd(), LOCAL_VAPID_FILE), JSON.stringify(rows[0]));
+        } catch {
+          // DB copy is authoritative.
+        }
+        this.logger.log('Loaded persistent VAPID keys from database');
+        return;
+      }
+      const loaded = this.loadLocalVapid();
+      await this.notes.manager.query(
+        `INSERT INTO app_vapid_keys (id, public_key, private_key) VALUES (1, $1, $2) ON CONFLICT (id) DO NOTHING`,
+        [loaded.publicKey, loaded.privateKey],
+      );
+      webpush.setVapidDetails(subject, loaded.publicKey, loaded.privateKey);
+      this.publicKey = loaded.publicKey;
+      this.vapidReady = true;
+      this.logger.log('Persisted VAPID keys to database');
+    } catch (error) {
+      this.logger.warn(`Could not sync VAPID keys with database: ${error instanceof Error ? error.message : 'unknown'}`);
+    }
   }
 
   private initVapid() {

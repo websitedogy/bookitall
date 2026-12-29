@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { BookingsList } from "@/features/booking/components/bookings-list";
+import { VendorAlertControls } from "@/features/vendors/my-orders/vendor-alert-controls";
 import { useAuth } from "@/features/auth/store";
 import { DesktopServicesLayout, InnerPageShell } from "@/features/public-site";
 
@@ -26,7 +27,10 @@ export function MyOrdersPage() {
               </Link>
             </div>
           ) : (
-            <BookingsList scope="orders" />
+            <>
+              <VendorAlertControls />
+              <BookingsList scope="orders" />
+            </>
           )}
         </div>
       </InnerPageShell>

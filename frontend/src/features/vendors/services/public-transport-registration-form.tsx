@@ -7,7 +7,8 @@ import { ArrowLeft, CheckCircle2, ImagePlus, X } from "lucide-react";
 import { useAuth } from "@/features/auth/store";
 import { ApiError, authFetch } from "@/shared/lib/api";
 import { cn } from "@/shared/lib/cn";
-import { useDraftFile, useDraftState } from "./use-vendor-form-draft";
+import { clearVendorDraft, useDraftFile, useDraftState } from "./use-vendor-form-draft";
+import { compressUploadFile, uploadErrorMessage } from "./compress-upload";
 import { WizardFooter, WizardStepBar } from "./wizard-step-bar";
 import {
   DEFAULT_SEATS,
@@ -129,14 +130,24 @@ export function PublicTransportRegistrationForm({
   }
 
   async function submit() {
-    const message = validateStep();
-    if (message) {
-      setError(message);
-      return;
+    for (const checkStep of [1, 2, 3]) {
+      const message = validateStep(checkStep);
+      if (message) {
+        setStep(checkStep);
+        setError(message);
+        return;
+      }
     }
     setSaving(true);
     setError("");
     try {
+      const [licenceFile, rcFile, insuranceFile, pucFile, profileFile] = await Promise.all([
+        licence ? compressUploadFile(licence) : Promise.resolve(null),
+        rc ? compressUploadFile(rc) : Promise.resolve(null),
+        insurance ? compressUploadFile(insurance) : Promise.resolve(null),
+        puc ? compressUploadFile(puc) : Promise.resolve(null),
+        profile ? compressUploadFile(profile) : Promise.resolve(null),
+      ]);
       const body = new FormData();
       body.append("vehicleType", vehicleName);
       body.append("vehicleNumber", vehicleNumber.trim().toUpperCase());
@@ -154,18 +165,19 @@ export function PublicTransportRegistrationForm({
       body.append("location", address.trim());
       body.append("drivingLicenceNumber", licenceNumber.trim());
       if (extra.trim()) body.append("description", extra.trim());
-      if (licence) body.append("license", licence);
-      if (rc) body.append("rc", rc);
-      if (insurance) body.append("insurance", insurance);
-      if (puc) body.append("puc", puc);
-      if (profile) body.append("photos", profile);
+      if (licenceFile) body.append("license", licenceFile);
+      if (rcFile) body.append("rc", rcFile);
+      if (insuranceFile) body.append("insurance", insuranceFile);
+      if (pucFile) body.append("puc", pucFile);
+      if (profileFile) body.append("photos", profileFile);
 
       const res = await authFetch("/vendor-listings/public-transport", { method: "POST", token, body });
       const json = (await res.json().catch(() => ({}))) as { message?: string | string[]; data?: { title?: string } };
       if (!res.ok) {
-        const text = Array.isArray(json.message) ? json.message.join(", ") : json.message ?? "Could not save listing";
-        throw new ApiError(text, res.status);
+        const raw = Array.isArray(json.message) ? json.message.join(", ") : json.message ?? "Could not save listing";
+        throw new ApiError(uploadErrorMessage(res.status, raw), res.status);
       }
+      clearVendorDraft(formId, user?.id);
       setSavedName(json.data?.title || driverName.trim());
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {

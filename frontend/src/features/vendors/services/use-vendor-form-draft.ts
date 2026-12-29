@@ -98,6 +98,40 @@ function useDraftKey(formId: string) {
   return storageKey(formId, liveId || persistedUserId() || "guest");
 }
 
+export function clearVendorDraft(formId: string, userId?: string) {
+  const key = storageKey(formId, userId || persistedUserId() || "guest");
+  memory.delete(key);
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+  void openDraftDb()
+    .then(
+      (db) =>
+        new Promise<void>((resolve) => {
+          const tx = db.transaction("files", "readwrite");
+          const store = tx.objectStore("files");
+          const req = store.openCursor();
+          const prefix = `${key}:`;
+          req.onsuccess = () => {
+            const cursor = req.result;
+            if (!cursor) {
+              resolve();
+              return;
+            }
+            if (typeof cursor.key === "string" && cursor.key.startsWith(prefix)) {
+              cursor.delete();
+            }
+            cursor.continue();
+          };
+          req.onerror = () => resolve();
+        }),
+    )
+    .catch(() => undefined);
+}
+
 export function useDraftState<T>(formId: string, field: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
   const key = useDraftKey(formId);
   const [value, setValue] = useState<T>(() => readJson(key, field, initial));

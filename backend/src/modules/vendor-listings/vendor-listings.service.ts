@@ -645,7 +645,7 @@ export class VendorListingsService {
       if (
         existing.some(
           (row) =>
-            row.fields.vehicleNumber?.replace(/[\s-]/g, '').toUpperCase() ===
+            row.fields?.vehicleNumber?.replace(/[\s-]/g, '').toUpperCase() ===
             normalizedNumber,
         )
       ) {
@@ -660,7 +660,7 @@ export class VendorListingsService {
       normalizedNumber &&
       existing.some(
         (row) =>
-          row.fields.vehicleNumber?.replace(/[\s-]/g, '').toUpperCase() ===
+          row.fields?.vehicleNumber?.replace(/[\s-]/g, '').toUpperCase() ===
           normalizedNumber,
       )
     ) {
@@ -1421,12 +1421,12 @@ export class VendorListingsService {
         fields.vehicleType ||
         row.title,
       category: this.publicTransportCabCategory(fields.vehicleType || ''),
-      registrationNumber: fields.vehicleNumber || `TEMP-${Date.now().toString(36)}`,
+      registrationNumber: (fields.vehicleNumber || `TEMP-${Date.now().toString(36)}`).slice(0, 20),
       color: 'White',
       seats: Number(fields.seats) || 4,
       baseFare: 0,
       perKmRate: 0,
-      imageUrl: row.photoUrls[0],
+      imageUrl: row.photoUrls?.[0],
     });
   }
 

@@ -24,6 +24,11 @@ export class NotificationsController {
     return { publicKey: this.notifications.vapidPublicKey() };
   }
 
+  @Get('push/status')
+  pushStatus(@CurrentUser('id') userId: string) {
+    return this.notifications.getPushStatus(userId);
+  }
+
   @Post('push/subscribe')
   subscribe(
     @CurrentUser('id') userId: string,
