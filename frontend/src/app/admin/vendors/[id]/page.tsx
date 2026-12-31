@@ -9,6 +9,7 @@ function VendorDetailInner() {
   const id = typeof params.id === "string" ? params.id : "";
   const search = useSearchParams();
   const from = search.get("from");
+  const listingId = search.get("listingId") || undefined;
   const fromUsers = from === "users-customers" || from === "users-vendors" || from === "registered";
   const backHref = fromUsers
     ? `/admin/users?tab=${from === "users-customers" ? "customers" : "vendors"}`
@@ -21,7 +22,7 @@ function VendorDetailInner() {
     return <p className="py-16 text-center text-sm text-slate-500">Vendor not found.</p>;
   }
 
-  return <AdminPersonDetail id={id} backHref={backHref} backLabel={backLabel} />;
+  return <AdminPersonDetail id={id} backHref={backHref} backLabel={backLabel} highlightListingId={listingId} />;
 }
 
 export default function AdminVendorDetailPage() {

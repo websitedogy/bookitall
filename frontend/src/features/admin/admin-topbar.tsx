@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bell, KeyRound, LogOut } from "lucide-react";
-import { useAdminAuth, type AuthUser } from "@/features/auth/store";
+import { useAdminAuth, isSuperAdmin, type AuthUser } from "@/features/auth/store";
 import { api } from "@/shared/lib/api";
 
 type AdminNote = {
@@ -14,7 +14,7 @@ type AdminNote = {
   body: string;
   isRead: boolean;
   createdAt: string;
-  metadata?: { href?: string } | null;
+  metadata?: { href?: string; userId?: string; listingId?: string; category?: string } | null;
 };
 
 function formatLastSeen(iso?: string | null, isOnline?: boolean) {
@@ -39,9 +39,21 @@ function formatWhen(iso: string) {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
-function noteHref(note: AdminNote) {
-  if (typeof note.metadata?.href === "string" && note.metadata.href.startsWith("/")) {
-    return note.metadata.href;
+function noteHref(note: AdminNote, superAdmin: boolean) {
+  const meta = note.metadata;
+  if (meta?.listingId || note.title === "New vendor post") {
+    if (superAdmin && meta?.userId) {
+      const qs = meta.listingId ? `?from=pending&listingId=${encodeURIComponent(meta.listingId)}` : "?from=pending";
+      return `/admin/vendors/${encodeURIComponent(meta.userId)}${qs}`;
+    }
+    const params = new URLSearchParams();
+    if (meta?.category) params.set("category", meta.category);
+    params.set("status", "all");
+    if (meta?.listingId) params.set("listingId", meta.listingId);
+    return `/admin/listings?${params.toString()}`;
+  }
+  if (typeof meta?.href === "string" && meta.href.startsWith("/")) {
+    return meta.href;
   }
   if (note.type.startsWith("BOOKING") || note.type === "PAYMENT_SUCCESS") return "/admin/bookings";
   if (note.title.toLowerCase().includes("support")) return "/admin/support";
@@ -109,6 +121,7 @@ export function AdminTopbar({ user }: { user: AuthUser }) {
         </Link>
         <AdminNotifications
           token={token}
+          superAdmin={isSuperAdmin(user.role)}
           open={open === "notes"}
           onToggle={() => setOpen((cur) => (cur === "notes" ? null : "notes"))}
           onClose={() => setOpen(null)}
@@ -168,11 +181,13 @@ export function AdminTopbar({ user }: { user: AuthUser }) {
 
 function AdminNotifications({
   token,
+  superAdmin,
   open,
   onToggle,
   onClose,
 }: {
   token: string | null;
+  superAdmin: boolean;
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
@@ -226,7 +241,7 @@ function AdminNotifications({
       }
     }
     onClose();
-    router.push(noteHref(note));
+    router.push(noteHref(note, superAdmin));
   }
 
   async function markAll() {

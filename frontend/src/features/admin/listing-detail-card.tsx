@@ -235,12 +235,14 @@ export function AdminListingCard({
   listing,
   actions,
   defaultOpen = false,
+  highlighted = false,
   sno,
   category,
 }: {
   listing: AdminListing;
   actions?: ReactNode;
   defaultOpen?: boolean;
+  highlighted?: boolean;
   sno?: number;
   category?: string;
 }) {
@@ -249,7 +251,10 @@ export function AdminListingCard({
   const mobile = listing.mobileNumber || "—";
   return (
     <>
-      <tr className="bg-white hover:bg-emerald-50/40">
+      <tr
+        id={`listing-row-${listing.id}`}
+        className={highlighted ? "bg-emerald-50/80 ring-2 ring-inset ring-emerald-500" : "bg-white hover:bg-emerald-50/40"}
+      >
         <td data-label="S.no" className="whitespace-nowrap px-3 py-2 align-middle text-xs tabular-nums text-slate-500">{sno ?? ""}</td>
         <td data-label="Photo" className="px-3 py-2 align-middle">
           <div className="h-10 w-10 overflow-hidden rounded-full bg-slate-100 ring-1 ring-emerald-100">

@@ -1598,7 +1598,12 @@ export class VendorListingsService {
         NotificationType.SYSTEM,
         'New vendor post',
         `${listing.title} (${listing.category}) is waiting for review`,
-        { href: '/admin/listings', listingId: listing.id, category: listing.category },
+        {
+          href: `/admin/vendors/${listing.userId}?from=pending&listingId=${listing.id}`,
+          userId: listing.userId,
+          listingId: listing.id,
+          category: listing.category,
+        },
       );
     } catch {
       // Listing is already saved — do not fail the submit if notify fails.

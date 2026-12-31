@@ -24,7 +24,8 @@ export default function AdminListingsPage() {
   const search = useSearchParams();
   const category = search.get("category") || "all";
   const owner = search.get("owner") || undefined;
-  const status = search.get("status") || (owner === "active" ? "ACCEPTED" : category === "all" ? "PENDING" : "all");
+  const highlightListingId = search.get("listingId") || undefined;
+  const status = search.get("status") || (highlightListingId ? "all" : owner === "active" ? "ACCEPTED" : category === "all" ? "PENDING" : "all");
   const [busyId, setBusyId] = useState("");
   const [actionError, setActionError] = useState("");
   const [page, setPage] = useState(1);
@@ -41,6 +42,23 @@ export default function AdminListingsPage() {
     setPage(1);
     setActionError("");
   }, [status, category, owner, rowsKey]);
+
+  useEffect(() => {
+    if (!highlightListingId || !rows.length) return;
+    const index = rows.findIndex((row) => row.id === highlightListingId);
+    if (index < 0) return;
+    const targetPage = Math.floor(index / limit) + 1;
+    if (page !== targetPage) {
+      setPage(targetPage);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById(`listing-row-${highlightListingId}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [highlightListingId, rows, limit, page]);
 
   async function act(id: string, action: "accept" | "reject") {
     if (!token) return;
@@ -134,6 +152,8 @@ export default function AdminListingsPage() {
                       sno={(page - 1) * limit + index + 1}
                       listing={row}
                       category={categoryFilter}
+                      defaultOpen={row.id === highlightListingId}
+                      highlighted={row.id === highlightListingId}
                       actions={
                         <ListingReviewActions
                           status={row.status}

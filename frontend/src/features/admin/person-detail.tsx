@@ -41,7 +41,17 @@ function VendorActions({
   );
 }
 
-export function AdminPersonDetail({ id, backHref, backLabel }: { id: string; backHref: string; backLabel: string }) {
+export function AdminPersonDetail({
+  id,
+  backHref,
+  backLabel,
+  highlightListingId,
+}: {
+  id: string;
+  backHref: string;
+  backLabel: string;
+  highlightListingId?: string;
+}) {
   const token = useAdminAuth((s) => s.accessToken);
   const canManage = isSuperAdmin(useAdminAuth((s) => s.user?.role));
   const router = useRouter();
@@ -64,7 +74,13 @@ export function AdminPersonDetail({ id, backHref, backLabel }: { id: string; bac
     api<AdminPerson>(`/admin/users/${id}`, { token })
       .then((res) => {
         if (!live) return;
-        setPerson(res.data ?? null);
+        const nextPerson = res.data ?? null;
+        setPerson(nextPerson);
+        if (highlightListingId && nextPerson?.listings) {
+          const target = nextPerson.listings.find((row) => row.id === highlightListingId);
+          if (target?.status === "REJECTED") setPostTab("rejected");
+          else if (target?.status === "ACCEPTED" || target?.status === "HOLD") setPostTab("accepted");
+        }
       })
       .catch((err) => {
         if (!live) return;
@@ -185,6 +201,16 @@ export function AdminPersonDetail({ id, backHref, backLabel }: { id: string; bac
       setBusyCredits(false);
     }
   }
+
+  useEffect(() => {
+    if (!highlightListingId || !person) return;
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById(`vendor-listing-${highlightListingId}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [highlightListingId, person, postTab]);
 
   if (loading) {
     return <p className="py-16 text-center text-sm text-slate-500">Loading profile…</p>;
@@ -409,6 +435,7 @@ export function AdminPersonDetail({ id, backHref, backLabel }: { id: string; bac
               title="Pending posts"
               listings={pendingPosts}
               busyListing={busyListing}
+              highlightListingId={highlightListingId}
               onReview={reviewListing}
             />
           ) : null}
@@ -433,6 +460,7 @@ export function AdminPersonDetail({ id, backHref, backLabel }: { id: string; bac
             listings={tabPosts}
             hideTitle
             busyListing={busyListing}
+            highlightListingId={highlightListingId}
             onReview={reviewListing}
           />
         </>
@@ -471,12 +499,14 @@ function PostGroup({
   listings,
   hideTitle,
   busyListing,
+  highlightListingId,
   onReview,
 }: {
   title: string;
   listings: AdminListing[];
   hideTitle?: boolean;
   busyListing: string;
+  highlightListingId?: string;
   onReview: (id: string, action: "accept" | "reject") => void;
 }) {
   return (
@@ -495,7 +525,12 @@ function PostGroup({
       ) : (
         <div className="space-y-4">
           {listings.map((listing) => (
-            <AdminCard key={listing.id} className="p-3 sm:p-5">
+            <div
+              key={listing.id}
+              id={`vendor-listing-${listing.id}`}
+              className={highlightListingId === listing.id ? "rounded-2xl ring-2 ring-emerald-500 ring-offset-2" : ""}
+            >
+            <AdminCard className="p-3 sm:p-5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-base font-semibold text-slate-900">
@@ -519,6 +554,7 @@ function PostGroup({
               </div>
               <AdminListingFields listing={listing} />
             </AdminCard>
+            </div>
           ))}
         </div>
       )}
