@@ -40,14 +40,22 @@ export function CheckoutSuccessPage() {
         <CircleCheck className="h-8 w-8" />
       </span>
       <h1 className="mt-4 text-2xl font-semibold tracking-tight md:text-3xl">
-        {order?.payAfterService ? "Booking placed" : order?.paid ? "Payment successful" : "Booking placed"}
+        {order?.awaitingVerification
+          ? "UPI payment submitted"
+          : order?.payAfterService
+            ? "Booking placed"
+            : order?.paid
+              ? "Payment successful"
+              : "Booking placed"}
       </h1>
       <p className="mt-2 text-sm text-[var(--text-muted)]">
-        {order?.payAfterService
-          ? `Pay ${inr(order.total)} after the service. Track it in My Bookings.`
-          : order
-            ? `Paid ${inr(order.total)}. Your booking is in My Bookings.`
-            : "Your booking is in My Bookings."}
+        {order?.awaitingVerification
+          ? `${order.utr ? `UTR ${order.utr} · ` : ""}${inr(order.total)}. Waiting for Admin to verify your payment and confirm the booking.`
+          : order?.payAfterService
+            ? `Pay ${inr(order.total)} after the service. Track it in My Bookings.`
+            : order
+              ? `Paid ${inr(order.total)}. Your booking is in My Bookings.`
+              : "Your booking is in My Bookings."}
       </p>
 
       {bookings.length ? (

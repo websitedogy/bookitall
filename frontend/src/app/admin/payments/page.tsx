@@ -57,10 +57,21 @@ export default function AdminPaymentsPage() {
                       <StatusPill value={row.status} />
                     </p>
                     <p className="break-words text-[11px] text-slate-500">
-                      {[row.bookingNumber, row.method, row.customer ? `${row.customer.fullName} ${row.customer.phone}` : null, row.reference]
+                      {[
+                        row.bookingNumber,
+                        row.method,
+                        row.utr ? `UTR: ${row.utr}` : null,
+                        row.customer ? `${row.customer.fullName} ${row.customer.phone}` : null,
+                        row.reference,
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
+                    {row.utr ? (
+                      <p className="mt-1 inline-flex rounded-md bg-purple-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-purple-800 ring-1 ring-purple-200">
+                        UPI UTR: {row.utr}{row.payeeUpiId ? ` → ${row.payeeUpiId}` : ""}
+                      </p>
+                    ) : null}
                   </div>
                   <p className="shrink-0 text-sm font-semibold">{inr(row.amount)}</p>
                   <RowActions

@@ -238,6 +238,19 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (!dto.items?.length) {
       throw new BadRequestException('Cart is empty');
     }
+    const requestedMethod = dto.method === PaymentMethod.UPI ? PaymentMethod.UPI : PaymentMethod.CASH;
+    const normalizedUtr =
+      requestedMethod === PaymentMethod.UPI && dto.pay !== false
+        ? this.payments.normalizeUpiUtr(dto.utr)
+        : undefined;
+    if (requestedMethod === PaymentMethod.UPI && dto.pay !== false) {
+      for (const item of dto.items) {
+        const resolved = await this.resolveDto(this.itemToCreate(item, dto));
+        if (!this.isUpiEligibleTypeAndDetails(resolved.type, resolved.details)) {
+          throw new BadRequestException('UPI payment is currently available only for Hotels and Cabs');
+        }
+      }
+    }
     const created = [];
     for (const item of dto.items) {
       created.push(await this.create(customerId, this.itemToCreate(item, dto)));
@@ -246,7 +259,13 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     const bookings = [];
     for (const booking of created) {
       if (shouldPay) {
-        bookings.push(await this.pay(customerId, booking.id, dto));
+        bookings.push(
+          await this.pay(customerId, booking.id, {
+            ...dto,
+            method: requestedMethod,
+            utr: normalizedUtr,
+          }),
+        );
       } else {
         bookings.push(await this.getById(booking.id));
       }
@@ -258,8 +277,10 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       total,
       paid,
       currency: 'INR',
-      method: PaymentMethod.CASH,
-      payAfterService: true,
+      method: shouldPay ? requestedMethod : PaymentMethod.CASH,
+      payAfterService: shouldPay ? requestedMethod === PaymentMethod.CASH : true,
+      awaitingVerification: shouldPay && requestedMethod === PaymentMethod.UPI,
+      utr: normalizedUtr,
     };
   }
 
@@ -295,7 +316,38 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     if (alreadyPaid) {
       throw new BadRequestException('This booking is already paid');
     }
-    const method = PaymentMethod.CASH;
+    const method = dto.method === PaymentMethod.UPI ? PaymentMethod.UPI : PaymentMethod.CASH;
+    if (method === PaymentMethod.UPI) {
+      if (!this.isUpiEligibleTypeAndDetails(booking.type, booking.details ?? {})) {
+        throw new BadRequestException('UPI payment is currently available only for Hotels and Cabs');
+      }
+      const utr = this.payments.normalizeUpiUtr(dto.utr);
+      const rawAdvance = Number(booking.details?.advancePayment);
+      const payableAmount =
+        booking.type === BookingType.HOTEL && Number.isFinite(rawAdvance) && rawAdvance > 0
+          ? Math.min(rawAdvance, Number(booking.total))
+          : Number(booking.total);
+      await this.payments.recordManualUpiPending(bookingId, utr, payableAmount);
+      await this.notify(
+        customerId,
+        NotificationType.BOOKING_CREATED,
+        'UPI payment submitted',
+        `Waiting for admin verification · UTR ${utr} · ${booking.bookingNumber}`,
+        { href: `/my-bookings/${bookingId}`, bookingId },
+      );
+      try {
+        await this.notifications.notifyAdmins(
+          NotificationType.BOOKING_CREATED,
+          'UPI payment to verify',
+          `${booking.bookingNumber} · ₹${payableAmount.toFixed(0)} · UTR ${utr}`,
+          { href: '/admin/payments', bookingId },
+        );
+      } catch {
+        // Payment record is already saved.
+      }
+      this.realtime.emitToUser(customerId, 'booking:updated', { id: bookingId, status: booking.status });
+      return this.getById(bookingId);
+    }
     const details = this.chargeDetails(dto, method);
 
     let walletDebited = false;
@@ -863,6 +915,12 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       return BookingStatus.ASSIGNED;
     }
     return BookingStatus.CONFIRMED;
+  }
+
+  private isUpiEligibleTypeAndDetails(type: BookingType, details?: Record<string, unknown> | null) {
+    if (type === BookingType.HOTEL || type === BookingType.CAB) return true;
+    const category = String(details?.listingCategory ?? details?.category ?? '').trim().toLowerCase();
+    return ['hotels', 'homestay', 'homestays', 'cabs', 'public-transport'].includes(category);
   }
 
   private chargeDetails(dto: PayBookingDto | CheckoutDto, method: PaymentMethod): ChargeDetails {

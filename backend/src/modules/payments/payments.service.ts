@@ -25,6 +25,8 @@ export type ChargeDetails = {
 };
 
 const BANKS = new Set(['SBI', 'HDFC', 'ICICI', 'AXIS', 'KOTAK', 'PNB', 'BOB', 'UNION']);
+export const UPI_PAYEE_ID = '9848905979@ybl';
+export const UPI_PAYEE_NAME = 'NALLAMILLI RAMAKRISHNA';
 
 @Injectable()
 export class PaymentsService {
@@ -242,6 +244,41 @@ export class PaymentsService {
     payment.paidAt = new Date();
     payment.gateway = 'bookitall';
     payment.gatewayPayload = payload;
+    return this.payments.save(payment);
+  }
+
+  normalizeUpiUtr(raw?: string) {
+    const utr = String(raw ?? '').replace(/\s+/g, '').trim();
+    if (!/^\d{12}$/.test(utr)) {
+      throw new BadRequestException('Enter the 12-digit UPI UTR / transaction ID');
+    }
+    return utr;
+  }
+
+  async recordManualUpiPending(bookingId: string, rawUtr: string, amount?: number) {
+    const utr = this.normalizeUpiUtr(rawUtr);
+    const payment = await this.getByBooking(bookingId);
+    if (payment.status === PaymentStatus.SUCCESS) {
+      throw new ConflictException('This booking is already paid');
+    }
+    if (payment.status === PaymentStatus.REFUNDED) {
+      throw new BadRequestException('This payment was refunded');
+    }
+    if (amount != null && Number.isFinite(amount) && amount > 0) {
+      payment.amount = amount.toFixed(2);
+    }
+    payment.status = PaymentStatus.PENDING;
+    payment.method = PaymentMethod.UPI;
+    payment.paidAt = null;
+    payment.gateway = 'upi_manual';
+    payment.gatewayPayload = {
+      channel: 'UPI',
+      manualUpi: true,
+      upiId: UPI_PAYEE_ID,
+      payeeName: UPI_PAYEE_NAME,
+      utr,
+      submittedAt: new Date().toISOString(),
+    };
     return this.payments.save(payment);
   }
 

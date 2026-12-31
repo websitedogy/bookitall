@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CreditCard, Wallet } from "lucide-react";
+import { CreditCard, Smartphone, Wallet } from "lucide-react";
 import { useAuth, useAuthHydrated } from "@/features/auth/store";
 import { api, ApiError } from "@/shared/lib/api";
 import { cn } from "@/shared/lib/cn";
@@ -13,7 +13,14 @@ import { trackBeginCheckout } from "@/shared/lib/analytics";
 import { useCart } from "./store";
 import { cartTotals, lineSubtotal, nightsBetween } from "./pricing";
 import { saveLastOrder, toCheckoutItems, type CheckoutResult } from "./checkout-payload";
-import { emptyPayment, PaymentFields, paymentPayload } from "./payment-fields";
+import {
+  emptyPayment,
+  isUpiEligibleCategory,
+  PaymentFields,
+  paymentPayload,
+  validatePaymentDraft,
+  type PaymentDraft,
+} from "./payment-fields";
 import { openRazorpayCheckout, type RazorpayOrder } from "@/shared/lib/razorpay-checkout";
 import type { Booking } from "@/shared/types/catalog";
 
@@ -30,7 +37,8 @@ export function CheckoutPage() {
 
   const [address, setAddress] = useState("");
   const [editAddress, setEditAddress] = useState(false);
-  const [draft] = useState(() => emptyPayment("CASH"));
+  const [draft, setDraft] = useState<PaymentDraft>(() => emptyPayment("CASH"));
+  const [advanceChannel, setAdvanceChannel] = useState<"UPI" | "RAZORPAY">("UPI");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -38,24 +46,55 @@ export function CheckoutPage() {
   const totals = quote ?? localTotals;
 
   const hotelCheckout = items.length > 0 && items.every((item) => ["hotels", "homestay", "homestays"].includes(item.categoryId));
+  const upiEligible = items.length > 0 && items.every((item) => isUpiEligibleCategory(item.categoryId));
   const advancePayment = hotelCheckout && items.length === 1
     ? Math.min(Math.max(0, Number(items[0].advancePayment) || 0), totals.total)
     : 0;
-  const payMethods = [
-    ...(advancePayment > 0
-      ? [{
-        id: "RAZORPAY",
-        label: "Pay hotel advance now",
-        hint: `Pay ${inr(advancePayment)} securely with Razorpay`,
-        icon: CreditCard,
-      }]
-      : [{
-      id: "CASH" as const,
-      label: "Cash on delivery",
-      hint: hotelCheckout ? "Pay cash at the hotel" : "Pay cash after service",
-      icon: Wallet,
-      }]),
-  ];
+  const activeMethod: "CASH" | "UPI" | "RAZORPAY" = advancePayment > 0
+    ? advanceChannel
+    : upiEligible
+      ? draft.method
+      : "CASH";
+  const payableAmount = advancePayment > 0 ? advancePayment : totals.total;
+  const payMethods: Array<{ id: "CASH" | "UPI" | "RAZORPAY"; label: string; hint: string; icon: typeof Wallet }> =
+    advancePayment > 0
+      ? [
+          {
+            id: "UPI",
+            label: "Pay hotel advance via UPI",
+            hint: `Pay ${inr(advancePayment)} to 9848905979@ybl (PhonePe / GPay)`,
+            icon: Smartphone,
+          },
+          {
+            id: "RAZORPAY",
+            label: "Pay hotel advance via Razorpay",
+            hint: `Pay ${inr(advancePayment)} securely with Razorpay`,
+            icon: CreditCard,
+          },
+        ]
+      : upiEligible
+        ? [
+            {
+              id: "CASH",
+              label: "Cash on delivery",
+              hint: hotelCheckout ? "Pay cash at the hotel" : "Pay cash after service",
+              icon: Wallet,
+            },
+            {
+              id: "UPI",
+              label: "UPI (PhonePe / GPay / Paytm)",
+              hint: "Scan QR or pay to 9848905979@ybl",
+              icon: Smartphone,
+            },
+          ]
+        : [
+            {
+              id: "CASH",
+              label: "Cash on delivery",
+              hint: "Pay cash after service",
+              icon: Wallet,
+            },
+          ];
   const guest = items.find((item) => item.guestName?.trim() || item.guestPhone?.trim());
   const needsAddress = items.some((item) => !["hotels", "homestay", "homestays", "tours"].includes(item.categoryId));
   const stayLocation = items.find(
@@ -122,10 +161,17 @@ export function CheckoutPage() {
       setError("Add a service address so the vendor can reach you.");
       return;
     }
+    if (activeMethod === "UPI") {
+      const upiError = validatePaymentDraft({ method: "UPI", utr: draft.utr });
+      if (upiError) {
+        setError(upiError);
+        return;
+      }
+    }
     setBusy(true);
     setError("");
     try {
-      if (items.some((item) => Number(item.advancePayment) > 0)) {
+      if (items.some((item) => Number(item.advancePayment) > 0) && activeMethod === "RAZORPAY") {
         if (!hotelCheckout || items.length !== 1 || advancePayment <= 0) {
           throw new Error("Please book one hotel at a time when an advance payment is required.");
         }
@@ -190,12 +236,16 @@ export function CheckoutPage() {
         return;
       }
 
+      const submitDraft: PaymentDraft = {
+        method: activeMethod === "UPI" ? "UPI" : "CASH",
+        utr: draft.utr,
+      };
       const result = await api<CheckoutResult>("/bookings/checkout", {
         method: "POST",
         token,
         body: JSON.stringify({
           items: toCheckoutItems(items, address.trim()),
-          ...paymentPayload(draft),
+          ...paymentPayload(submitDraft),
           address: address.trim(),
           customerName: items.find((item) => item.guestName?.trim())?.guestName?.trim() || user?.fullName,
           customerPhone: items.find((item) => item.guestPhone?.trim())?.guestPhone?.trim() || user?.phone,
@@ -230,8 +280,16 @@ export function CheckoutPage() {
   }
 
   const payLabel = busy
-    ? advancePayment > 0 ? "Processing advance…" : "Placing booking…"
-    : advancePayment > 0 ? `Pay advance · ${inr(advancePayment)}` : "Place booking";
+    ? activeMethod === "UPI"
+      ? "Submitting UPI payment…"
+      : advancePayment > 0
+        ? "Processing advance…"
+        : "Placing booking…"
+    : activeMethod === "UPI"
+      ? `Submit UPI payment · ${inr(payableAmount)}`
+      : advancePayment > 0
+        ? `Pay advance · ${inr(advancePayment)}`
+        : "Place booking";
 
   return (
     <form onSubmit={onSubmit} className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[1.35fr_0.85fr]">
@@ -302,32 +360,53 @@ export function CheckoutPage() {
           <ul className="mt-3 space-y-2">
             {payMethods.map((option) => {
               const Icon = option.icon;
+              const selected = activeMethod === option.id;
               return (
                 <li key={option.id}>
-                  <div
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError("");
+                      if (advancePayment > 0 && (option.id === "UPI" || option.id === "RAZORPAY")) {
+                        setAdvanceChannel(option.id);
+                      } else if (option.id !== "RAZORPAY") {
+                        const nextMethod = option.id;
+                        setDraft((current) => ({ ...current, method: nextMethod }));
+                      }
+                    }}
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left ring-1",
-                      "bg-[var(--primary-soft)] ring-[var(--primary)]",
+                      "flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-3 text-left ring-1 transition",
+                      selected
+                        ? "bg-[var(--primary-soft)] ring-[var(--primary)]"
+                        : "bg-white ring-[var(--border)] hover:bg-slate-50",
                     )}
                   >
-                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white">
+                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white ring-1 ring-slate-100">
                       <Icon className="h-4 w-4 text-[var(--primary)]" />
                     </span>
-                    <span>
+                    <span className="min-w-0 flex-1">
                       <span className="block text-sm font-semibold">{option.label}</span>
                       <span className="block text-xs text-[var(--text-muted)]">{option.hint}</span>
                     </span>
-                  </div>
+                  </button>
                 </li>
               );
             })}
           </ul>
-          {advancePayment > 0 ? (
+          {activeMethod === "RAZORPAY" ? (
             <p className="mt-4 rounded-2xl bg-[var(--background-blue)] px-3 py-3 text-sm text-[var(--text-muted)]">
-              Pay the vendor-required advance now. The remaining balance is due at the hotel.
+              Pay the vendor-required advance now with Razorpay. The remaining balance is due at the hotel.
             </p>
           ) : (
-            <PaymentFields draft={draft} />
+            <PaymentFields
+              draft={{ method: activeMethod === "UPI" ? "UPI" : "CASH", utr: draft.utr }}
+              amount={payableAmount}
+              note={items[0]?.title || "Book It All booking"}
+              onChange={(patch) => {
+                setError("");
+                setDraft((current) => ({ ...current, ...patch }));
+              }}
+            />
           )}
         </section>
       </div>
@@ -366,8 +445,16 @@ export function CheckoutPage() {
             <dd>{inr(totals.tax)}</dd>
           </div>
           <div className="flex justify-between font-semibold">
-            <dt>{advancePayment > 0 ? "Pay advance now" : "To pay at the hotel"}</dt>
-            <dd>{inr(advancePayment > 0 ? advancePayment : totals.total)}</dd>
+            <dt>
+              {advancePayment > 0
+                ? "Pay advance now"
+                : activeMethod === "UPI"
+                  ? "To pay via UPI"
+                  : hotelCheckout
+                    ? "To pay at the hotel"
+                    : "Total"}
+            </dt>
+            <dd>{inr(payableAmount)}</dd>
           </div>
           {advancePayment > 0 ? (
             <div className="flex justify-between">
@@ -385,11 +472,13 @@ export function CheckoutPage() {
           {payLabel}
         </button>
         <p className="mt-3 text-center text-xs text-[var(--text-muted)]">
-          {advancePayment > 0
+          {activeMethod === "RAZORPAY"
             ? "Booking is confirmed after Razorpay verifies your advance payment."
-            : hotelCheckout
-              ? "Pay cash at the hotel. The booking is confirmed now."
-            : "Cash on delivery — no money is collected now."}
+            : activeMethod === "UPI"
+              ? "Payment stays pending until Admin verifies your 12-digit UTR and confirms the booking."
+              : hotelCheckout
+                ? "Pay cash at the hotel. The booking is confirmed now."
+                : "Cash on delivery — no money is collected now."}
         </p>
       </aside>
     </form>

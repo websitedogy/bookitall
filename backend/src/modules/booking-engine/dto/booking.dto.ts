@@ -84,6 +84,10 @@ export class CheckoutDto {
 
   @IsOptional()
   @IsString()
+  utr?: string;
+
+  @IsOptional()
+  @IsString()
   cardNumber?: string;
 
   @IsOptional()
@@ -107,6 +111,10 @@ export class PayBookingDto {
   @IsOptional()
   @IsString()
   upiId?: string;
+
+  @IsOptional()
+  @IsString()
+  utr?: string;
 
   @IsOptional()
   @IsString()

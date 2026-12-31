@@ -1080,12 +1080,16 @@ export class AdminService implements OnModuleInit {
 
   private toPaymentRow(row: Payment, people: Record<string, { fullName: string; phone: string }>) {
     const booking = row.booking;
+    const payload = row.gatewayPayload ?? {};
     return {
       id: row.id,
       reference: row.reference,
       status: row.status,
       method: row.method,
       amount: row.amount,
+      gateway: row.gateway ?? null,
+      utr: typeof payload.utr === 'string' ? payload.utr : null,
+      payeeUpiId: typeof payload.upiId === 'string' ? payload.upiId : null,
       paidAt: row.paidAt,
       createdAt: row.createdAt,
       bookingId: booking?.id ?? null,

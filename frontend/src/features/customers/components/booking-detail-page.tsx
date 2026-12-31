@@ -10,7 +10,14 @@ import type { Booking } from "@/shared/types/catalog";
 import { cn } from "@/shared/lib/cn";
 import { serviceLocationOf, vendorSeesCustomerLocation, vendorSeesCustomerPhone, customerNameOf, customerPhoneOf, serviceLabelOf, titleOf, hotelStatusLabel, serviceCanCloseWithCode, CustomerCompletionCode, VendorCompletionForm } from "@/features/booking/components/bookings-list";
 import { VendorRejectPanel } from "@/features/vendors/my-orders/vendor-reject-panel";
-import { emptyPayment, PaymentFields, paymentPayload } from "@/features/cart/payment-fields";
+import {
+  emptyPayment,
+  isUpiEligibleCategory,
+  PaymentFields,
+  paymentPayload,
+  validatePaymentDraft,
+  type PaymentDraft,
+} from "@/features/cart/payment-fields";
 import { openRazorpayCheckout, type RazorpayOrder } from "@/shared/lib/razorpay-checkout";
 
 export function BookingDetailPage({ id }: { id: string }) {
@@ -23,7 +30,8 @@ export function BookingDetailPage({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
-  const [draft] = useState(() => emptyPayment("CASH"));
+  const [draft, setDraft] = useState<PaymentDraft>(() => emptyPayment("CASH"));
+  const [advanceChannel, setAdvanceChannel] = useState<"UPI" | "RAZORPAY">("UPI");
 
   useEffect(() => {
     if (!ready) return;
@@ -49,15 +57,24 @@ export function BookingDetailPage({ id }: { id: string }) {
     };
   }, [id, token, ready, router]);
 
-  async function pay() {
+  async function pay(overrideMethod?: "CASH" | "UPI") {
     if (!token || !booking) return;
+    const submitDraft: PaymentDraft = {
+      method: overrideMethod ?? draft.method,
+      utr: draft.utr,
+    };
+    const validationError = validatePaymentDraft(submitDraft);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const res = await api<Booking>(`/bookings/${booking.id}/pay`, {
         method: "POST",
         token,
-        body: JSON.stringify(paymentPayload(draft)),
+        body: JSON.stringify(paymentPayload(submitDraft)),
       });
       setBooking(res.data ?? booking);
     } catch (err) {
@@ -167,6 +184,15 @@ export function BookingDetailPage({ id }: { id: string }) {
   const vendorCanDecide =
     waitingVendor && isVendorView && (!booking.vendorRespondBy || new Date(booking.vendorRespondBy).getTime() > Date.now());
   const isHotel = booking.type === "HOTEL";
+  const bookingCategory = String(booking.details?.listingCategory ?? booking.details?.category ?? "");
+  const upiEligible = isHotel || booking.type === "CAB" || isUpiEligibleCategory(bookingCategory);
+  const submittedUtr = typeof booking.payment?.gatewayPayload?.utr === "string"
+    ? booking.payment.gatewayPayload.utr
+    : "";
+  const upiPendingVerification =
+    booking.payment?.method === "UPI" &&
+    booking.payment?.status === "PENDING" &&
+    Boolean(submittedUtr);
   const stayIn = String(booking.details?.checkIn ?? "").slice(0, 10);
   const stayOut = String(booking.details?.checkOut ?? "").slice(0, 10);
   const vendorCanCheckIn = isVendorView && isHotel && booking.status === "CONFIRMED";
@@ -325,35 +351,147 @@ export function BookingDetailPage({ id }: { id: string }) {
               ].filter(Boolean).join(" · ")}
             />
           ) : null}
+          {submittedUtr ? <Row label="UPI UTR" value={submittedUtr} /> : null}
         </dl>
+        {upiPendingVerification ? (
+          <p className="mt-4 rounded-2xl bg-amber-50 px-3.5 py-3 text-xs font-medium text-amber-900 ring-1 ring-amber-200">
+            UPI payment submitted (UTR <span className="font-mono font-semibold">{submittedUtr}</span>). Waiting for Admin to verify and confirm your booking.
+          </p>
+        ) : null}
         {error ? <p className="mt-4 text-sm text-[var(--error)]">{error}</p> : null}
-        {canPay ? (
+        {canPay && !upiPendingVerification ? (
           isHotel && Number(booking.details?.advancePayment) > 0 ? (
+            <div className="mt-5 space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError("");
+                    setAdvanceChannel("UPI");
+                  }}
+                  className={cn(
+                    "h-10 rounded-xl text-xs font-semibold ring-1 transition",
+                    advanceChannel === "UPI"
+                      ? "bg-[#f3ebff] text-[#5f259f] ring-[#5f259f]"
+                      : "bg-white text-slate-600 ring-slate-200",
+                  )}
+                >
+                  UPI (PhonePe / QR)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError("");
+                    setAdvanceChannel("RAZORPAY");
+                  }}
+                  className={cn(
+                    "h-10 rounded-xl text-xs font-semibold ring-1 transition",
+                    advanceChannel === "RAZORPAY"
+                      ? "bg-[var(--primary-soft)] text-[var(--primary)] ring-[var(--primary)]"
+                      : "bg-white text-slate-600 ring-slate-200",
+                  )}
+                >
+                  Razorpay
+                </button>
+              </div>
+              {advanceChannel === "UPI" ? (
+                <>
+                  <PaymentFields
+                    draft={{ method: "UPI", utr: draft.utr }}
+                    amount={Math.min(Number(booking.details.advancePayment), Number(booking.total))}
+                    note={`Advance · ${booking.bookingNumber}`}
+                    onChange={(patch) => {
+                      setError("");
+                      setDraft((current) => ({ ...current, ...patch }));
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void pay("UPI")}
+                    className="inline-flex h-12 w-full items-center justify-center rounded-full bg-[var(--primary)] text-sm font-semibold text-white disabled:opacity-60"
+                  >
+                    {busy
+                      ? "Submitting UPI payment…"
+                      : `Submit UPI advance · ${inr(Math.min(Number(booking.details.advancePayment), Number(booking.total)))}`}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="rounded-2xl bg-[var(--background-blue)] px-3 py-3 text-sm text-[var(--text-muted)]">
+                    Pay the vendor-required advance of {inr(Math.min(Number(booking.details.advancePayment), Number(booking.total)))} with Razorpay. The remaining balance is due at the hotel.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void payHotelAdvance()}
+                    className="inline-flex h-12 w-full items-center justify-center rounded-full bg-[var(--primary)] text-sm font-semibold text-white disabled:opacity-60"
+                  >
+                    {busy ? "Processing advance…" : `Pay hotel advance · ${inr(Math.min(Number(booking.details.advancePayment), Number(booking.total)))}`}
+                  </button>
+                </>
+              )}
+            </div>
+          ) : (
             <div className="mt-5">
-              <p className="rounded-2xl bg-[var(--background-blue)] px-3 py-3 text-sm text-[var(--text-muted)]">
-                Pay the vendor-required advance of {inr(Math.min(Number(booking.details.advancePayment), Number(booking.total)))} with Razorpay. The remaining balance is due at the hotel.
-              </p>
+              {upiEligible ? (
+                <div className="mb-2 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError("");
+                      setDraft((current) => ({ ...current, method: "CASH" }));
+                    }}
+                    className={cn(
+                      "h-10 rounded-xl text-xs font-semibold ring-1 transition",
+                      draft.method === "CASH"
+                        ? "bg-[var(--primary-soft)] text-[var(--primary)] ring-[var(--primary)]"
+                        : "bg-white text-slate-600 ring-slate-200",
+                    )}
+                  >
+                    Cash on delivery
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError("");
+                      setDraft((current) => ({ ...current, method: "UPI" }));
+                    }}
+                    className={cn(
+                      "h-10 rounded-xl text-xs font-semibold ring-1 transition",
+                      draft.method === "UPI"
+                        ? "bg-[#f3ebff] text-[#5f259f] ring-[#5f259f]"
+                        : "bg-white text-slate-600 ring-slate-200",
+                    )}
+                  >
+                    UPI (PhonePe / QR)
+                  </button>
+                </div>
+              ) : null}
+              <PaymentFields
+                draft={upiEligible ? draft : { method: "CASH", utr: "" }}
+                amount={Number(booking.total)}
+                note={booking.bookingNumber}
+                onChange={(patch) => {
+                  setError("");
+                  setDraft((current) => ({ ...current, ...patch }));
+                }}
+              />
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void payHotelAdvance()}
+                onClick={() => void pay(upiEligible ? draft.method : "CASH")}
                 className="mt-4 inline-flex h-12 w-full items-center justify-center rounded-full bg-[var(--primary)] text-sm font-semibold text-white disabled:opacity-60"
               >
-                {busy ? "Processing advance…" : `Pay hotel advance · ${inr(Math.min(Number(booking.details.advancePayment), Number(booking.total)))}`}
+                {busy
+                  ? upiEligible && draft.method === "UPI"
+                    ? "Submitting UPI payment…"
+                    : "Confirming…"
+                  : upiEligible && draft.method === "UPI"
+                    ? `Submit UPI payment · ${inr(booking.total)}`
+                    : "Confirm cash on delivery"}
               </button>
             </div>
-          ) : (
-          <div className="mt-5">
-            <PaymentFields draft={draft} />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void pay()}
-              className="mt-4 inline-flex h-12 w-full items-center justify-center rounded-full bg-[var(--primary)] text-sm font-semibold text-white disabled:opacity-60"
-            >
-              {busy ? "Confirming…" : "Confirm cash on delivery"}
-            </button>
-          </div>
           )
         ) : null}
         {vendorCanDecide ? (
