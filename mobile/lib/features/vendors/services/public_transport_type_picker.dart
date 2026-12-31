@@ -10,7 +10,7 @@ class PublicTransportTypePicker extends StatelessWidget {
     this.selectedId,
     this.compact = false,
     this.title = 'Choose a vehicle',
-    this.subtitle = 'Auto, Car, Mini Bus, Bus or Van. Local and Outstation only.',
+    this.subtitle = 'Auto, Car, Mini Bus, Bus or Van. Local, Outstation, or Both.',
   });
 
   final ValueChanged<PublicTransportType> onSelect;

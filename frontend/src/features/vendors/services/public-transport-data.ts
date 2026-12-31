@@ -8,7 +8,7 @@ export const PUBLIC_TRANSPORT_TYPES = [
 
 export type PublicTransportTypeId = (typeof PUBLIC_TRANSPORT_TYPES)[number]["id"];
 
-export const PUBLIC_TRANSPORT_SERVICES = ["Local", "Outstation"] as const;
+export const PUBLIC_TRANSPORT_SERVICES = ["Local", "Outstation", "Both"] as const;
 
 export const DEFAULT_SEATS: Record<PublicTransportTypeId, string> = {
   auto: "3",

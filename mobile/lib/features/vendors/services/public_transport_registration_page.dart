@@ -83,7 +83,7 @@ class _PublicTransportRegistrationPageState extends State<PublicTransportRegistr
       if (_model.text.trim().isEmpty) return 'Enter the vehicle model.';
       if (_year.isEmpty) return 'Choose the manufacturing year.';
       if ((int.tryParse(_seats.text) ?? 0) <= 0) return 'Enter seating capacity.';
-      if (_service.isEmpty) return 'Choose Local or Outstation.';
+      if (_service.isEmpty) return 'Choose Local, Outstation, or Both.';
       if ((int.tryParse(_price.text) ?? 0) <= 0) return 'Enter a starting price.';
       return null;
     }
@@ -268,16 +268,19 @@ class _PublicTransportRegistrationPageState extends State<PublicTransportRegistr
       const SizedBox(height: 8),
       Row(
         children: [
-          for (final item in publicTransportServices)
+          for (var i = 0; i < publicTransportServices.length; i++)
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.only(right: 8),
+                padding: EdgeInsets.only(right: i == publicTransportServices.length - 1 ? 0 : 6),
                 child: ChoiceChip(
-                  label: Text(item),
-                  selected: _service == item,
-                  onSelected: (_) => setState(() => _service = item),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(publicTransportServices[i]),
+                  ),
+                  selected: _service == publicTransportServices[i],
+                  onSelected: (_) => setState(() => _service = publicTransportServices[i]),
                   selectedColor: AppColors.primary,
-                  labelStyle: TextStyle(color: _service == item ? Colors.white : AppColors.text, fontWeight: FontWeight.w600),
+                  labelStyle: TextStyle(color: _service == publicTransportServices[i] ? Colors.white : AppColors.text, fontWeight: FontWeight.w600),
                 ),
               ),
             ),

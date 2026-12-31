@@ -61,7 +61,7 @@ const publicTransportTypes = [
   ),
 ];
 
-const publicTransportServices = ['Local', 'Outstation'];
+const publicTransportServices = ['Local', 'Outstation', 'Both'];
 
 PublicTransportType? publicTransportTypeById(String? id) {
   if (id == null || id.isEmpty) return null;

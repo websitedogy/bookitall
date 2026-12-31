@@ -90,7 +90,7 @@ export function PublicTransportRegistrationForm({
       if (!vehicleModel.trim()) return "Enter the vehicle model.";
       if (!year) return "Choose the manufacturing year.";
       if (!seats || Number(seats) <= 0) return "Enter seating capacity.";
-      if (!serviceType) return "Choose Local or Outstation.";
+      if (!serviceType) return "Choose Local, Outstation, or Both.";
       if (!price || Number(price) <= 0) return "Enter a starting price.";
       return "";
     }
@@ -198,7 +198,7 @@ export function PublicTransportRegistrationForm({
           <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--primary)]">Submitted</p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{savedName}</h1>
           <p className="mt-3 text-sm text-[var(--text-muted)]">
-            {vehicleName} · {serviceType}. Submitted. Open My Services to see it.
+            {vehicleName} · {serviceType === "Both" ? "Local & Outstation" : serviceType}. Submitted. Open My Services to see it.
           </p>
           <div className="mt-7 grid gap-2">
             <Link href="/vendors/posts" className="inline-flex h-12 items-center justify-center rounded-full bg-[var(--primary)] text-sm font-semibold text-white">
@@ -270,7 +270,7 @@ export function PublicTransportRegistrationForm({
                 <input className={inputClass} type="number" min="1" value={seats} onChange={(e) => setSeats(e.target.value)} placeholder={DEFAULT_SEATS[vehicleId]} />
               </Field>
               <Field label="Service" required className="sm:col-span-2">
-                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                <div className="mt-1.5 grid grid-cols-3 gap-2">
                   {PUBLIC_TRANSPORT_SERVICES.map((item) => (
                     <button
                       key={item}
