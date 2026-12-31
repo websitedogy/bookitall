@@ -89,6 +89,7 @@ export type AdminPayment = {
   amount: string;
   gateway?: string | null;
   utr?: string | null;
+  proofUrl?: string | null;
   payeeUpiId?: string | null;
   createdAt: string;
   bookingId: string | null;

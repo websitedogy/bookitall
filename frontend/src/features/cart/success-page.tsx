@@ -50,7 +50,7 @@ export function CheckoutSuccessPage() {
       </h1>
       <p className="mt-2 text-sm text-[var(--text-muted)]">
         {order?.awaitingVerification
-          ? `${order.utr ? `UTR ${order.utr} · ` : ""}${inr(order.total)}. Waiting for Admin to verify your payment and confirm the booking.`
+          ? `${[order.proofUrl ? "Screenshot uploaded" : null, order.utr ? `Ref ${order.utr}` : null].filter(Boolean).join(" · ")}${order.proofUrl || order.utr ? " · " : ""}${inr(order.total)}. Waiting for Admin to verify your payment and confirm the booking.`
           : order?.payAfterService
             ? `Pay ${inr(order.total)} after the service. Track it in My Bookings.`
             : order

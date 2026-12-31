@@ -1089,6 +1089,7 @@ export class AdminService implements OnModuleInit {
       amount: row.amount,
       gateway: row.gateway ?? null,
       utr: typeof payload.utr === 'string' ? payload.utr : null,
+      proofUrl: typeof payload.proofUrl === 'string' ? payload.proofUrl : null,
       payeeUpiId: typeof payload.upiId === 'string' ? payload.upiId : null,
       paidAt: row.paidAt,
       createdAt: row.createdAt,

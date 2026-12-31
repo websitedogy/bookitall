@@ -88,6 +88,10 @@ export class CheckoutDto {
 
   @IsOptional()
   @IsString()
+  proofUrl?: string;
+
+  @IsOptional()
+  @IsString()
   cardNumber?: string;
 
   @IsOptional()
@@ -115,6 +119,10 @@ export class PayBookingDto {
   @IsOptional()
   @IsString()
   utr?: string;
+
+  @IsOptional()
+  @IsString()
+  proofUrl?: string;
 
   @IsOptional()
   @IsString()

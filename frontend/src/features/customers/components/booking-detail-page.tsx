@@ -15,9 +15,11 @@ import {
   isUpiEligibleCategory,
   PaymentFields,
   paymentPayload,
+  uploadPaymentProof,
   validatePaymentDraft,
   type PaymentDraft,
 } from "@/features/cart/payment-fields";
+import { mediaUrl } from "@/shared/lib/stable-image";
 import { openRazorpayCheckout, type RazorpayOrder } from "@/shared/lib/razorpay-checkout";
 
 export function BookingDetailPage({ id }: { id: string }) {
@@ -62,6 +64,8 @@ export function BookingDetailPage({ id }: { id: string }) {
     const submitDraft: PaymentDraft = {
       method: overrideMethod ?? draft.method,
       utr: draft.utr,
+      proofFile: draft.proofFile,
+      proofUrl: draft.proofUrl,
     };
     const validationError = validatePaymentDraft(submitDraft);
     if (validationError) {
@@ -71,10 +75,15 @@ export function BookingDetailPage({ id }: { id: string }) {
     setBusy(true);
     setError("");
     try {
+      let proofUrl = submitDraft.proofUrl;
+      if (submitDraft.method === "UPI" && submitDraft.proofFile && !proofUrl) {
+        proofUrl = await uploadPaymentProof(submitDraft.proofFile, token);
+        setDraft((current) => ({ ...current, proofUrl }));
+      }
       const res = await api<Booking>(`/bookings/${booking.id}/pay`, {
         method: "POST",
         token,
-        body: JSON.stringify(paymentPayload(submitDraft)),
+        body: JSON.stringify(paymentPayload(submitDraft, proofUrl)),
       });
       setBooking(res.data ?? booking);
     } catch (err) {
@@ -189,10 +198,13 @@ export function BookingDetailPage({ id }: { id: string }) {
   const submittedUtr = typeof booking.payment?.gatewayPayload?.utr === "string"
     ? booking.payment.gatewayPayload.utr
     : "";
+  const submittedProofUrl = typeof booking.payment?.gatewayPayload?.proofUrl === "string"
+    ? booking.payment.gatewayPayload.proofUrl
+    : "";
   const upiPendingVerification =
     booking.payment?.method === "UPI" &&
     booking.payment?.status === "PENDING" &&
-    Boolean(submittedUtr);
+    Boolean(submittedUtr || submittedProofUrl);
   const stayIn = String(booking.details?.checkIn ?? "").slice(0, 10);
   const stayOut = String(booking.details?.checkOut ?? "").slice(0, 10);
   const vendorCanCheckIn = isVendorView && isHotel && booking.status === "CONFIRMED";
@@ -354,9 +366,31 @@ export function BookingDetailPage({ id }: { id: string }) {
           {submittedUtr ? <Row label="UPI UTR" value={submittedUtr} /> : null}
         </dl>
         {upiPendingVerification ? (
-          <p className="mt-4 rounded-2xl bg-amber-50 px-3.5 py-3 text-xs font-medium text-amber-900 ring-1 ring-amber-200">
-            UPI payment submitted (UTR <span className="font-mono font-semibold">{submittedUtr}</span>). Waiting for Admin to verify and confirm your booking.
-          </p>
+          <div className="mt-4 space-y-2 rounded-2xl bg-amber-50 px-3.5 py-3 text-xs font-medium text-amber-900 ring-1 ring-amber-200">
+            <p>
+              UPI payment submitted
+              {submittedUtr ? (
+                <> (Ref <span className="font-mono font-semibold">{submittedUtr}</span>)</>
+              ) : null}
+              . Waiting for Admin to verify and confirm your booking.
+            </p>
+            {submittedProofUrl ? (
+              <a
+                href={mediaUrl(submittedProofUrl)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 rounded-xl bg-white p-1.5 ring-1 ring-amber-200"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={mediaUrl(submittedProofUrl)}
+                  alt="Uploaded payment screenshot"
+                  className="h-12 w-12 rounded-lg object-cover"
+                />
+                <span className="pr-2 font-semibold text-amber-900 underline">View payment screenshot</span>
+              </a>
+            ) : null}
+          </div>
         ) : null}
         {error ? <p className="mt-4 text-sm text-[var(--error)]">{error}</p> : null}
         {canPay && !upiPendingVerification ? (
@@ -397,7 +431,12 @@ export function BookingDetailPage({ id }: { id: string }) {
               {advanceChannel === "UPI" ? (
                 <>
                   <PaymentFields
-                    draft={{ method: "UPI", utr: draft.utr }}
+                    draft={{
+                      method: "UPI",
+                      utr: draft.utr,
+                      proofFile: draft.proofFile,
+                      proofUrl: draft.proofUrl,
+                    }}
                     amount={Math.min(Number(booking.details.advancePayment), Number(booking.total))}
                     note={`Advance · ${booking.bookingNumber}`}
                     onChange={(patch) => {
@@ -469,7 +508,7 @@ export function BookingDetailPage({ id }: { id: string }) {
                 </div>
               ) : null}
               <PaymentFields
-                draft={upiEligible ? draft : { method: "CASH", utr: "" }}
+                draft={upiEligible ? draft : { method: "CASH", utr: "", proofFile: null, proofUrl: "" }}
                 amount={Number(booking.total)}
                 note={booking.bookingNumber}
                 onChange={(patch) => {

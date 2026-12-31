@@ -18,6 +18,7 @@ import {
   isUpiEligibleCategory,
   PaymentFields,
   paymentPayload,
+  uploadPaymentProof,
   validatePaymentDraft,
   type PaymentDraft,
 } from "./payment-fields";
@@ -162,7 +163,12 @@ export function CheckoutPage() {
       return;
     }
     if (activeMethod === "UPI") {
-      const upiError = validatePaymentDraft({ method: "UPI", utr: draft.utr });
+      const upiError = validatePaymentDraft({
+        method: "UPI",
+        utr: draft.utr,
+        proofFile: draft.proofFile,
+        proofUrl: draft.proofUrl,
+      });
       if (upiError) {
         setError(upiError);
         return;
@@ -239,13 +245,20 @@ export function CheckoutPage() {
       const submitDraft: PaymentDraft = {
         method: activeMethod === "UPI" ? "UPI" : "CASH",
         utr: draft.utr,
+        proofFile: draft.proofFile,
+        proofUrl: draft.proofUrl,
       };
+      let proofUrl = submitDraft.proofUrl;
+      if (submitDraft.method === "UPI" && submitDraft.proofFile && !proofUrl) {
+        proofUrl = await uploadPaymentProof(submitDraft.proofFile, token);
+        setDraft((current) => ({ ...current, proofUrl }));
+      }
       const result = await api<CheckoutResult>("/bookings/checkout", {
         method: "POST",
         token,
         body: JSON.stringify({
           items: toCheckoutItems(items, address.trim()),
-          ...paymentPayload(submitDraft),
+          ...paymentPayload(submitDraft, proofUrl),
           address: address.trim(),
           customerName: items.find((item) => item.guestName?.trim())?.guestName?.trim() || user?.fullName,
           customerPhone: items.find((item) => item.guestPhone?.trim())?.guestPhone?.trim() || user?.phone,
@@ -399,7 +412,12 @@ export function CheckoutPage() {
             </p>
           ) : (
             <PaymentFields
-              draft={{ method: activeMethod === "UPI" ? "UPI" : "CASH", utr: draft.utr }}
+              draft={{
+                method: activeMethod === "UPI" ? "UPI" : "CASH",
+                utr: draft.utr,
+                proofFile: draft.proofFile,
+                proofUrl: draft.proofUrl,
+              }}
               amount={payableAmount}
               note={items[0]?.title || "Book It All booking"}
               onChange={(patch) => {
@@ -475,7 +493,7 @@ export function CheckoutPage() {
           {activeMethod === "RAZORPAY"
             ? "Booking is confirmed after Razorpay verifies your advance payment."
             : activeMethod === "UPI"
-              ? "Payment stays pending until Admin verifies your 12-digit UTR and confirms the booking."
+              ? "Payment stays pending until Admin verifies your screenshot/payment and confirms the booking."
               : hotelCheckout
                 ? "Pay cash at the hotel. The booking is confirmed now."
                 : "Cash on delivery — no money is collected now."}

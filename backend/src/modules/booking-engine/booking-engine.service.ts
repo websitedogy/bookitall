@@ -239,9 +239,9 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Cart is empty');
     }
     const requestedMethod = dto.method === PaymentMethod.UPI ? PaymentMethod.UPI : PaymentMethod.CASH;
-    const normalizedUtr =
+    const upiSubmission =
       requestedMethod === PaymentMethod.UPI && dto.pay !== false
-        ? this.payments.normalizeUpiUtr(dto.utr)
+        ? this.payments.validateManualUpiSubmission(dto.proofUrl, dto.utr)
         : undefined;
     if (requestedMethod === PaymentMethod.UPI && dto.pay !== false) {
       for (const item of dto.items) {
@@ -263,7 +263,8 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
           await this.pay(customerId, booking.id, {
             ...dto,
             method: requestedMethod,
-            utr: normalizedUtr,
+            utr: upiSubmission?.utr,
+            proofUrl: upiSubmission?.proofUrl,
           }),
         );
       } else {
@@ -280,7 +281,8 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       method: shouldPay ? requestedMethod : PaymentMethod.CASH,
       payAfterService: shouldPay ? requestedMethod === PaymentMethod.CASH : true,
       awaitingVerification: shouldPay && requestedMethod === PaymentMethod.UPI,
-      utr: normalizedUtr,
+      utr: upiSubmission?.utr,
+      proofUrl: upiSubmission?.proofUrl,
     };
   }
 
@@ -321,25 +323,28 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
       if (!this.isUpiEligibleTypeAndDetails(booking.type, booking.details ?? {})) {
         throw new BadRequestException('UPI payment is currently available only for Hotels and Cabs');
       }
-      const utr = this.payments.normalizeUpiUtr(dto.utr);
+      const { proofUrl, utr } = this.payments.validateManualUpiSubmission(dto.proofUrl, dto.utr);
       const rawAdvance = Number(booking.details?.advancePayment);
       const payableAmount =
         booking.type === BookingType.HOTEL && Number.isFinite(rawAdvance) && rawAdvance > 0
           ? Math.min(rawAdvance, Number(booking.total))
           : Number(booking.total);
-      await this.payments.recordManualUpiPending(bookingId, utr, payableAmount);
+      await this.payments.recordManualUpiPending(bookingId, { proofUrl, utr, amount: payableAmount });
+      const proofSummary = [utr ? `UTR ${utr}` : null, proofUrl ? 'Screenshot uploaded' : null]
+        .filter(Boolean)
+        .join(' · ');
       await this.notify(
         customerId,
         NotificationType.BOOKING_CREATED,
         'UPI payment submitted',
-        `Waiting for admin verification · UTR ${utr} · ${booking.bookingNumber}`,
+        `Waiting for admin verification · ${proofSummary} · ${booking.bookingNumber}`,
         { href: `/my-bookings/${bookingId}`, bookingId },
       );
       try {
         await this.notifications.notifyAdmins(
           NotificationType.BOOKING_CREATED,
           'UPI payment to verify',
-          `${booking.bookingNumber} · ₹${payableAmount.toFixed(0)} · UTR ${utr}`,
+          `${booking.bookingNumber} · ₹${payableAmount.toFixed(0)} · ${proofSummary}`,
           { href: '/admin/payments', bookingId },
         );
       } catch {

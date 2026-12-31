@@ -249,14 +249,36 @@ export class PaymentsService {
 
   normalizeUpiUtr(raw?: string) {
     const utr = String(raw ?? '').replace(/\s+/g, '').trim();
-    if (!/^\d{12}$/.test(utr)) {
-      throw new BadRequestException('Enter the 12-digit UPI UTR / transaction ID');
+    if (!utr) return undefined;
+    if (!/^[a-z0-9_-]{6,40}$/i.test(utr)) {
+      throw new BadRequestException('Enter a valid transaction ID / UTR (or upload the payment screenshot)');
     }
     return utr;
   }
 
-  async recordManualUpiPending(bookingId: string, rawUtr: string, amount?: number) {
+  normalizeUpiProof(raw?: string) {
+    const value = String(raw ?? '').trim();
+    if (!value) return undefined;
+    if (!/^\/uploads\/payment-proofs\/[a-z0-9._-]+$/i.test(value) || value.includes('..')) {
+      throw new BadRequestException('Invalid payment screenshot reference');
+    }
+    return value;
+  }
+
+  validateManualUpiSubmission(rawProofUrl?: string, rawUtr?: string) {
+    const proofUrl = this.normalizeUpiProof(rawProofUrl);
     const utr = this.normalizeUpiUtr(rawUtr);
+    if (!proofUrl && !utr) {
+      throw new BadRequestException('Upload the payment screenshot (or enter the transaction ID / UTR)');
+    }
+    return { proofUrl, utr };
+  }
+
+  async recordManualUpiPending(
+    bookingId: string,
+    opts: { proofUrl?: string; utr?: string; amount?: number },
+  ) {
+    const { proofUrl, utr } = this.validateManualUpiSubmission(opts.proofUrl, opts.utr);
     const payment = await this.getByBooking(bookingId);
     if (payment.status === PaymentStatus.SUCCESS) {
       throw new ConflictException('This booking is already paid');
@@ -264,8 +286,8 @@ export class PaymentsService {
     if (payment.status === PaymentStatus.REFUNDED) {
       throw new BadRequestException('This payment was refunded');
     }
-    if (amount != null && Number.isFinite(amount) && amount > 0) {
-      payment.amount = amount.toFixed(2);
+    if (opts.amount != null && Number.isFinite(opts.amount) && opts.amount > 0) {
+      payment.amount = opts.amount.toFixed(2);
     }
     payment.status = PaymentStatus.PENDING;
     payment.method = PaymentMethod.UPI;
@@ -276,7 +298,8 @@ export class PaymentsService {
       manualUpi: true,
       upiId: UPI_PAYEE_ID,
       payeeName: UPI_PAYEE_NAME,
-      utr,
+      ...(utr ? { utr } : {}),
+      ...(proofUrl ? { proofUrl } : {}),
       submittedAt: new Date().toISOString(),
     };
     return this.payments.save(payment);

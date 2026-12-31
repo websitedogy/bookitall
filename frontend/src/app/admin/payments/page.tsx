@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/shared/lib/api";
 import { inr } from "@/shared/lib/format";
+import { mediaUrl } from "@/shared/lib/stable-image";
 import { AdminCard, AdminHeader } from "@/features/admin/admin-shell";
 import { CompactPager, EmptyState, RowActions, StatusPill } from "@/features/admin/admin-ui";
 import { qs, rowLimit, useAdminList } from "@/features/admin/use-admin-list";
@@ -17,6 +18,7 @@ export default function AdminPaymentsPage() {
     `/admin/payments${qs({ status: "PENDING", page: String(page), limit: String(limit) })}`,
   );
   const [busy, setBusy] = useState("");
+  const [previewSrc, setPreviewSrc] = useState("");
 
   useEffect(() => {
     setPage(1);
@@ -67,10 +69,29 @@ export default function AdminPaymentsPage() {
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
-                    {row.utr ? (
-                      <p className="mt-1 inline-flex rounded-md bg-purple-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-purple-800 ring-1 ring-purple-200">
-                        UPI UTR: {row.utr}{row.payeeUpiId ? ` → ${row.payeeUpiId}` : ""}
-                      </p>
+                    {row.utr || row.proofUrl ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {row.proofUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewSrc(mediaUrl(row.proofUrl!))}
+                            className="inline-flex items-center gap-2 rounded-xl bg-purple-50 p-1 pr-2.5 text-[11px] font-semibold text-purple-800 ring-1 ring-purple-200 hover:bg-purple-100"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={mediaUrl(row.proofUrl)}
+                              alt="Payment screenshot"
+                              className="h-10 w-10 rounded-lg object-cover ring-1 ring-purple-200"
+                            />
+                            View screenshot
+                          </button>
+                        ) : null}
+                        {row.utr ? (
+                          <span className="inline-flex rounded-md bg-purple-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-purple-800 ring-1 ring-purple-200">
+                            Ref: {row.utr}{row.payeeUpiId ? ` → ${row.payeeUpiId}` : ""}
+                          </span>
+                        ) : null}
+                      </div>
                     ) : null}
                   </div>
                   <p className="shrink-0 text-sm font-semibold">{inr(row.amount)}</p>
@@ -85,6 +106,27 @@ export default function AdminPaymentsPage() {
           </div>
         )}
       </AdminCard>
+      {previewSrc ? (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/85 p-4"
+          onClick={() => setPreviewSrc("")}
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewSrc("")}
+            className="absolute right-4 top-4 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
+          >
+            Close
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={previewSrc}
+            alt="Payment screenshot"
+            onClick={(event) => event.stopPropagation()}
+            className="max-h-[90vh] max-w-[92vw] rounded-2xl bg-white object-contain shadow-2xl"
+          />
+        </div>
+      ) : null}
     </div>
     </SuperOnly>
   );

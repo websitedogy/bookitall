@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { BookingEngineService } from './booking-engine.service';
 import { CheckoutDto, CompleteBookingDto, CreateBookingDto, ListBookingsQuery, PayBookingDto, RejectBookingDto, UpdateBookingStatusDto } from './dto/booking.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -6,6 +6,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { paginateMeta } from '../../common/dto/pagination.dto';
 import { BookingStatus } from '../../common/enums/booking.enum';
 import { VerifyBookingAdvanceDto } from '../payments/dto/verify-booking-advance.dto';
+import { photoInterceptor } from '../../common/uploads/photos.interceptor';
 
 @Controller('bookings')
 export class BookingEngineController {
@@ -19,6 +20,15 @@ export class BookingEngineController {
   @Post('quote')
   quote(@Body() dto: CheckoutDto) {
     return this.engine.quote(dto);
+  }
+
+  @Post('upi-proof')
+  @UseInterceptors(photoInterceptor('payment-proofs', 'proof'))
+  uploadUpiProof(@UploadedFile() file?: { filename: string }) {
+    if (!file?.filename) {
+      throw new BadRequestException('Please upload the payment screenshot');
+    }
+    return { proofUrl: `/uploads/payment-proofs/${file.filename}` };
   }
 
   @Post('checkout')

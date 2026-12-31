@@ -45,6 +45,7 @@ export type CheckoutResult = {
   payAfterService?: boolean;
   awaitingVerification?: boolean;
   utr?: string;
+  proofUrl?: string;
 };
 
 const LAST_ORDER_KEY = "bookitall-last-order";
