@@ -92,6 +92,18 @@ function fromNominatim(data: NominatimReverse): NominatimAddress | null {
   };
 }
 
+async function fetchWithTimeout(url: string | URL, init: RequestInit = {}, timeoutMs = 5000): Promise<Response | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, cache: "no-store", signal: controller.signal });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function reverseNominatimZoom(lat: number, lon: number, zoom: string): Promise<NominatimAddress | null> {
   const url = new URL("https://nominatim.openstreetmap.org/reverse");
   url.searchParams.set("lat", lat.toFixed(6));
@@ -102,9 +114,13 @@ async function reverseNominatimZoom(lat: number, lon: number, zoom: string): Pro
   url.searchParams.set("namedetails", "1");
   url.searchParams.set("zoom", zoom);
   url.searchParams.set("accept-language", "en");
-  const response = await fetch(url, { headers: NOMINATIM_HEADERS, cache: "no-store" });
-  if (!response.ok) return null;
-  return fromNominatim((await response.json()) as NominatimReverse);
+  const response = await fetchWithTimeout(url, { headers: NOMINATIM_HEADERS }, 5000);
+  if (!response?.ok) return null;
+  try {
+    return fromNominatim((await response.json()) as NominatimReverse);
+  } catch {
+    return null;
+  }
 }
 
 function fromBigData(data: BigDataReverse): NominatimAddress {
@@ -130,9 +146,13 @@ async function reverseWithBigData(lat: number, lon: number): Promise<NominatimAd
   url.searchParams.set("latitude", lat.toFixed(6));
   url.searchParams.set("longitude", lon.toFixed(6));
   url.searchParams.set("localityLanguage", "en");
-  const response = await fetch(url, { cache: "no-store" });
-  if (!response.ok) return null;
-  return fromBigData((await response.json()) as BigDataReverse);
+  const response = await fetchWithTimeout(url, {}, 5000);
+  if (!response?.ok) return null;
+  try {
+    return fromBigData((await response.json()) as BigDataReverse);
+  } catch {
+    return null;
+  }
 }
 
 function metres(lat1: number, lon1: number, lat2: number, lon2: number) {
@@ -168,13 +188,16 @@ async function reverseOverpass(lat: number, lon: number): Promise<NominatimAddre
 );
 out tags center 30;`;
   try {
-    const response = await fetch("https://overpass-api.de/api/interpreter", {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-      body: `data=${encodeURIComponent(query)}`,
-      cache: "no-store",
-    });
-    if (!response.ok) return null;
+    const response = await fetchWithTimeout(
+      "https://overpass-api.de/api/interpreter",
+      {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        body: `data=${encodeURIComponent(query)}`,
+      },
+      4000,
+    );
+    if (!response?.ok) return null;
     const data = (await response.json()) as { elements?: OverpassElement[] };
     const ranked = (data.elements ?? [])
       .map((el) => {
@@ -208,28 +231,28 @@ export async function GET(request: Request) {
     return Response.json({ message: "Invalid coordinates" }, { status: 400 });
   }
 
-  try {
-    const [google, villageZoom, streetZoom, buildingZoom, bigData, osmPin] = await Promise.all([
-      googleReverseAddress(lat, lon),
-      reverseNominatimZoom(lat, lon, "14"),
-      reverseNominatimZoom(lat, lon, "18"),
-      reverseNominatimZoom(lat, lon, "20"),
-      reverseWithBigData(lat, lon),
-      reverseOverpass(lat, lon),
-    ]);
-    const merged = mergeNominatim(
-      google ?? {},
-      mergeNominatim(
-        buildingZoom ?? {},
-        mergeNominatim(streetZoom ?? {}, mergeNominatim(osmPin ?? {}, mergeNominatim(villageZoom ?? {}, bigData ?? {}))),
-      ),
-    );
-    if (!Object.keys(merged).length) {
-      return Response.json({ message: "No address for this point" }, { status: 404 });
-    }
-    const place: StreetAddress = formatExactAddress(merged, merged.formatted_address);
-    return Response.json(place);
-  } catch {
-    return Response.json({ message: "Could not resolve address" }, { status: 502 });
+  const settled = await Promise.allSettled([
+    googleReverseAddress(lat, lon),
+    reverseNominatimZoom(lat, lon, "18"),
+    reverseWithBigData(lat, lon),
+    reverseOverpass(lat, lon),
+  ]);
+  const pick = (index: number) => {
+    const row = settled[index];
+    return row && row.status === "fulfilled" ? row.value : null;
+  };
+  const google = pick(0);
+  const streetZoom = pick(1);
+  const bigData = pick(2);
+  const osmPin = pick(3);
+
+  const merged = mergeNominatim(
+    google ?? {},
+    mergeNominatim(streetZoom ?? {}, mergeNominatim(osmPin ?? {}, bigData ?? {})),
+  );
+  if (!Object.keys(merged).length) {
+    return Response.json({ message: "No address for this point" }, { status: 404 });
   }
+  const place: StreetAddress = formatExactAddress(merged, merged.formatted_address);
+  return Response.json(place);
 }

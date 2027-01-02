@@ -24,6 +24,18 @@ export function googleMapsKey() {
   );
 }
 
+async function fetchWithTimeout(url: URL, timeoutMs = 5000): Promise<Response | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { cache: "no-store", signal: controller.signal });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function geocode(params: Record<string, string>): Promise<GoogleResult[]> {
   const key = googleMapsKey();
   if (!key) return [];
@@ -32,10 +44,14 @@ async function geocode(params: Record<string, string>): Promise<GoogleResult[]> 
   url.searchParams.set("key", key);
   url.searchParams.set("language", "en");
   url.searchParams.set("region", "in");
-  const response = await fetch(url, { cache: "no-store" });
-  if (!response.ok) return [];
-  const data = (await response.json()) as GoogleGeocode;
-  return data.status === "OK" ? (data.results ?? []) : [];
+  const response = await fetchWithTimeout(url, 5000);
+  if (!response?.ok) return [];
+  try {
+    const data = (await response.json()) as GoogleGeocode;
+    return data.status === "OK" ? (data.results ?? []) : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function googleReverseAddress(lat: number, lon: number): Promise<NominatimAddress | null> {
@@ -109,10 +125,14 @@ async function nearbySearch(lat: number, lon: number, type: string, rankByDistan
   else url.searchParams.set("radius", type === "premise" ? "50" : "80");
   url.searchParams.set("type", type);
   url.searchParams.set("key", key);
-  const response = await fetch(url, { cache: "no-store" });
-  if (!response.ok) return null;
-  const data = (await response.json()) as NearbySearch;
-  return data.results?.[0] ?? null;
+  const response = await fetchWithTimeout(url, 5000);
+  if (!response?.ok) return null;
+  try {
+    const data = (await response.json()) as NearbySearch;
+    return data.results?.[0] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function googleSearchPlaces(query: string): Promise<LocatedPlace[]> {

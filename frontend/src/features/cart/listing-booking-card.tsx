@@ -354,10 +354,10 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
     setCustomerLat(lat);
     setCustomerLng(lng);
     setResolving(true);
-    let full = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+    let full = "";
     try {
       const place = await locateExactPlace(lat, lng);
-      full = place.full || [place.line1, place.line2].filter(Boolean).join(", ") || full;
+      full = place.full || [place.line1, place.line2].filter(Boolean).join(", ");
       if (place.houseNumber?.trim()) setHouseNumber(place.houseNumber);
       if (place.state?.trim()) setStateName(place.state);
       const pin = pinFromAddressText(full);
@@ -365,13 +365,14 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
       setSelectedAddressId("");
       setAddressLabel("Current location");
       if (persistGps) writeSavedLocation({ ...place, lat, lng, source: "gps" });
+      setAddress(full);
+      if (isCab) setPickupAddress(full);
+      setResolving(false);
+      return { lat, lng, address: full };
     } catch {
-      if (persistGps) writeSavedLocation({ line1: full, line2: "", full, lat, lng, source: "gps" });
+      setResolving(false);
+      throw new Error("Could not fetch address details from GPS. Search or type your area below.");
     }
-    setAddress(full);
-    if (isCab) setPickupAddress(full);
-    setResolving(false);
-    return { lat, lng, address: full };
   }
 
   async function captureLiveLocation() {
@@ -385,7 +386,7 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   function onMapMoved(lat: number, lng: number) {
     if (moveTimer.current) window.clearTimeout(moveTimer.current);
     moveTimer.current = window.setTimeout(() => {
-      void applyCoords(lat, lng);
+      void applyCoords(lat, lng).catch(() => undefined);
     }, 450);
   }
 
@@ -516,6 +517,8 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
       const code = (error as { code?: number })?.code;
       if (code === 1) {
         setFormError("Allow location permission in your browser settings, or enter house / flat details below.");
+      } else if (error instanceof Error && /Could not fetch address details/i.test(error.message)) {
+        setFormError(error.message);
       } else {
         setFormError(isStay ? "Turn on location, or enter house / flat details below." : "Turn on location so we can send the vendor to you.");
       }

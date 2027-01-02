@@ -1,4 +1,4 @@
-import type { StreetAddress } from "@/shared/lib/format-address";
+import { formatExactAddress, type NominatimAddress, type StreetAddress } from "@/shared/lib/format-address";
 
 export const LIVE_LOCATION_KEY = "bookitall-live-location";
 export const LIVE_LOCATION_CHANGE_EVENT = "bookitall-location-change";
@@ -147,15 +147,62 @@ export function getExactPosition(timeoutMs = 15000): Promise<GeolocationPosition
   });
 }
 
+type BigDataClientResponse = {
+  locality?: string;
+  city?: string;
+  principalSubdivision?: string;
+  postcode?: string;
+  localityInfo?: { administrative?: Array<{ name?: string; adminLevel?: number }> };
+};
+
+async function fallbackBigDataReverse(lat: number, lon: number): Promise<StreetAddress | null> {
+  try {
+    const url = new URL("https://api.bigdatacloud.net/data/reverse-geocode-client");
+    url.searchParams.set("latitude", lat.toFixed(6));
+    url.searchParams.set("longitude", lon.toFixed(6));
+    url.searchParams.set("localityLanguage", "en");
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const data = (await response.json()) as BigDataClientResponse;
+    const admins = [...(data.localityInfo?.administrative ?? [])].sort((a, b) => (b.adminLevel ?? 0) - (a.adminLevel ?? 0));
+    const byLevel = (min: number, max: number) =>
+      admins.find((row) => (row.adminLevel ?? 0) >= min && (row.adminLevel ?? 0) <= max)?.name;
+    const village = byLevel(8, 10) || data.locality;
+    const mandal = byLevel(6, 7);
+    const district = byLevel(4, 5) || data.city;
+    const merged: NominatimAddress = {
+      hamlet: village && village !== district ? village : undefined,
+      village: village && village !== district ? village : undefined,
+      county: mandal,
+      state_district: district,
+      city: data.city,
+      state: data.principalSubdivision,
+      postcode: data.postcode,
+    };
+    if (!merged.village && !merged.city && !merged.state_district && !merged.state) return null;
+    const place = formatExactAddress(merged);
+    return place.line1 ? place : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function reverseGeocodeAddress(lat: number, lon: number): Promise<StreetAddress> {
-  const url = new URL("/api/location/reverse", window.location.origin);
-  url.searchParams.set("lat", String(lat));
-  url.searchParams.set("lon", String(lon));
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("geocode failed");
-  const data = (await response.json()) as StreetAddress;
-  if (!data.line1) throw new Error("empty address");
-  return data;
+  try {
+    const url = new URL("/api/location/reverse", window.location.origin);
+    url.searchParams.set("lat", String(lat));
+    url.searchParams.set("lon", String(lon));
+    const response = await fetch(url);
+    if (response.ok) {
+      const data = (await response.json()) as StreetAddress;
+      if (data.line1) return data;
+    }
+  } catch {
+    // Fall through to client-side reverse geocode fallback.
+  }
+  const fallback = await fallbackBigDataReverse(lat, lon);
+  if (fallback) return fallback;
+  throw new Error("geocode failed");
 }
 
 export async function locateExactPlace(lat: number, lng: number): Promise<StreetAddress> {
