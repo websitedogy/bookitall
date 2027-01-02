@@ -5,7 +5,7 @@ import Link from "next/link";
 import { MapPinned, Star } from "lucide-react";
 import { api, ApiError } from "@/shared/lib/api";
 import { useAuth } from "@/features/auth/store";
-import { formatIstDateTime, inr } from "@/shared/lib/format";
+import { formatIstDate, formatIstDateTime, inr } from "@/shared/lib/format";
 import type { Booking } from "@/shared/types/catalog";
 import { VendorRejectPanel } from "@/features/vendors/my-orders/vendor-reject-panel";
 import { VendorRouteMap } from "@/features/vendors/my-orders/vendor-route-map";
@@ -46,6 +46,42 @@ export function stayDatesOf(booking: Booking) {
   const out = String(details.checkOut ?? "").slice(0, 10);
   if (!inn || !out) return "";
   return `${inn} → ${out}`;
+}
+
+export function formatClockTime(value?: string | null) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(raw);
+  if (!match) return raw;
+  const hour24 = Number(match[1]);
+  const minute = match[2];
+  if (!Number.isFinite(hour24) || hour24 < 0 || hour24 > 23) return raw;
+  const suffix = hour24 >= 12 ? "pm" : "am";
+  const hour12 = hour24 % 12 || 12;
+  return `${hour12}:${minute} ${suffix}`;
+}
+
+export function hotelStayTimesOf(booking: Booking) {
+  if (booking.type !== "HOTEL") return "";
+  const details = booking.details ?? {};
+  const checkInTime = formatClockTime(details.checkInTime as string | undefined);
+  const checkOutTime = formatClockTime(details.checkOutTime as string | undefined);
+  if (checkInTime && checkOutTime) return `Check-in ${checkInTime} · Check-out ${checkOutTime}`;
+  if (checkInTime) return `Check-in ${checkInTime}`;
+  if (checkOutTime) return `Check-out ${checkOutTime}`;
+  return "";
+}
+
+export function hotelStayDateRange(booking: Booking) {
+  const details = booking.details ?? {};
+  const inn = String(details.checkIn ?? "").slice(0, 10);
+  const out = String(details.checkOut ?? "").slice(0, 10);
+  if (!inn || !out) return "";
+  const startLabel = formatIstDate(inn) || inn;
+  const endLabel = formatIstDate(out) || out;
+  const nights = Number(details.nights ?? 0);
+  const nightLabel = Number.isFinite(nights) && nights > 0 ? ` (${nights} night${nights === 1 ? "" : "s"})` : "";
+  return `${startLabel} → ${endLabel}${nightLabel}`;
 }
 
 export function hotelStaySummary(booking: Booking) {
@@ -343,7 +379,12 @@ export function BookingsList({
                     <p className="mt-1 line-clamp-2 text-[12px] text-slate-600">{location}</p>
                   ) : null}
                   {stayDatesOf(booking) ? (
-                    <p className="mt-1 text-[12px] text-slate-600">Stay {stayDatesOf(booking)}</p>
+                    <p className="mt-1 text-[12px] text-slate-600">
+                      Stay {hotelStayDateRange(booking) || stayDatesOf(booking)}
+                    </p>
+                  ) : null}
+                  {hotelStayTimesOf(booking) ? (
+                    <p className="mt-0.5 text-[11px] text-slate-500">{hotelStayTimesOf(booking)}</p>
                   ) : null}
                   {hotelStaySummary(booking) ? (
                     <p className="mt-0.5 text-[12px] text-slate-500">{hotelStaySummary(booking)}</p>

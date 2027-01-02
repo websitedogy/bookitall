@@ -4,10 +4,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { api, WS_URL } from "@/shared/lib/api";
 import { useAuth } from "@/features/auth/store";
-import { inr } from "@/shared/lib/format";
+import { formatIstDateTime, inr } from "@/shared/lib/format";
 import type { Booking } from "@/shared/types/catalog";
-import { MapPin } from "lucide-react";
-import { serviceLocationOf, vendorSeesCustomerLocation, customerNameOf, serviceLabelOf } from "@/features/booking/components/bookings-list";
+import { BedDouble, CalendarClock, MapPin, Users } from "lucide-react";
+import {
+  customerNameOf,
+  hotelStayDateRange,
+  hotelStayTimesOf,
+  serviceLabelOf,
+  serviceLocationOf,
+  vendorSeesCustomerLocation,
+} from "@/features/booking/components/bookings-list";
 import { VendorRejectPanel } from "@/features/vendors/my-orders/vendor-reject-panel";
 import { playOrderChime, unlockOrderChime } from "@/shared/lib/order-chime";
 
@@ -130,10 +137,20 @@ export function VendorOrderAlert() {
   const leftMs = Math.max(0, new Date(current.vendorRespondBy ?? Date.now()).getTime() - now);
   const mins = Math.floor(leftMs / 60000);
   const secs = Math.floor((leftMs % 60000) / 1000);
+  const details = current.details ?? {};
+  const isHotel = current.type === "HOTEL";
+  const roomName = String(details.roomName ?? "").trim();
+  const roomsCount = Number(details.quantity ?? 1);
+  const guestsCount = Number(details.guests ?? 0);
+  const childrenCount = Number(details.children ?? 0);
+  const stayDates = hotelStayDateRange(current);
+  const stayTimes = hotelStayTimesOf(current);
+  const bookedOn = current.createdAt ? formatIstDateTime(current.createdAt) : "";
+  const scheduledOn = !isHotel && current.scheduledAt ? formatIstDateTime(current.scheduledAt) : "";
 
   return (
     <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/55 p-4 md:items-center">
-      <div className="w-full max-w-md border border-slate-200 bg-white p-5 shadow-2xl">
+      <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto border border-slate-200 bg-white p-5 shadow-2xl">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--primary)]">New order</p>
         <h2 className="mt-2 text-xl font-semibold tracking-tight text-slate-900">
           {customerNameOf(current) || serviceLabelOf(current)}
@@ -141,6 +158,64 @@ export function VendorOrderAlert() {
         <p className="mt-1 text-sm text-slate-500">
           {[serviceLabelOf(current), current.bookingNumber].filter(Boolean).join(" · ")}
         </p>
+        {isHotel ? (
+          <div className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800">
+            <div className="flex items-start gap-2">
+              <BedDouble className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" aria-hidden />
+              <div>
+                <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Room</span>
+                <span className="font-medium">
+                  {[
+                    roomName || "Hotel Room",
+                    Number.isFinite(roomsCount) && roomsCount > 0 ? `${roomsCount} room${roomsCount === 1 ? "" : "s"}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </div>
+            </div>
+            {(Number.isFinite(guestsCount) && guestsCount > 0) || (Number.isFinite(childrenCount) && childrenCount > 0) ? (
+              <div className="flex items-start gap-2">
+                <Users className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" aria-hidden />
+                <div>
+                  <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Members</span>
+                  <span className="font-medium">
+                    {[
+                      Number.isFinite(guestsCount) && guestsCount > 0
+                        ? `${guestsCount} member${guestsCount === 1 ? "" : "s"}`
+                        : null,
+                      Number.isFinite(childrenCount) && childrenCount > 0
+                        ? `${childrenCount} child${childrenCount === 1 ? "" : "ren"}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </div>
+              </div>
+            ) : null}
+            {(stayDates || stayTimes || bookedOn) ? (
+              <div className="flex items-start gap-2">
+                <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" aria-hidden />
+                <div>
+                  <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Date &amp; time</span>
+                  {stayDates ? <span className="block font-medium">Stay: {stayDates}</span> : null}
+                  {stayTimes ? <span className="block text-xs text-slate-600">{stayTimes}</span> : null}
+                  {bookedOn ? <span className="block text-xs text-slate-600">Booked on: {bookedOn}</span> : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : scheduledOn || bookedOn ? (
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800">
+            <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" aria-hidden />
+            <div>
+              <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Date &amp; time</span>
+              {scheduledOn ? <span className="block font-medium">Scheduled: {scheduledOn}</span> : null}
+              {bookedOn ? <span className="block text-xs text-slate-600">Booked on: {bookedOn}</span> : null}
+            </div>
+          </div>
+        ) : null}
         {vendorSeesCustomerLocation(current) && serviceLocationOf(current) ? (
           <p className="mt-3 flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-sm leading-5 text-slate-800">
             <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" aria-hidden />

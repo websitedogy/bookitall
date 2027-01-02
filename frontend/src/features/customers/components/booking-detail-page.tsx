@@ -8,7 +8,7 @@ import { api, ApiError } from "@/shared/lib/api";
 import { formatIstDate, formatIstDateTime, inr } from "@/shared/lib/format";
 import type { Booking } from "@/shared/types/catalog";
 import { cn } from "@/shared/lib/cn";
-import { serviceLocationOf, vendorSeesCustomerLocation, vendorSeesCustomerPhone, customerNameOf, customerPhoneOf, serviceLabelOf, titleOf, hotelStatusLabel, serviceCanCloseWithCode, CustomerCompletionCode, VendorCompletionForm } from "@/features/booking/components/bookings-list";
+import { serviceLocationOf, vendorSeesCustomerLocation, vendorSeesCustomerPhone, customerNameOf, customerPhoneOf, serviceLabelOf, titleOf, hotelStatusLabel, hotelStayTimesOf, serviceCanCloseWithCode, CustomerCompletionCode, VendorCompletionForm } from "@/features/booking/components/bookings-list";
 import { VendorRejectPanel } from "@/features/vendors/my-orders/vendor-reject-panel";
 import {
   emptyPayment,
@@ -271,6 +271,7 @@ export function BookingDetailPage({ id }: { id: string }) {
           <Row label="Total" value={inr(booking.total)} />
           {booking.createdAt ? <Row label="Booked on" value={formatIstDateTime(booking.createdAt)} /> : null}
           {stayIn && stayOut ? <Row label="Stay" value={`${stayIn} → ${stayOut}`} /> : booking.scheduledAt ? <Row label="When" value={formatIstDateTime(booking.scheduledAt)} /> : null}
+          {hotelStayTimesOf(booking) ? <Row label="Timings" value={hotelStayTimesOf(booking)} /> : null}
           {booking.serviceStartedAt ? <Row label="Service started" value={formatIstDateTime(booking.serviceStartedAt)} /> : null}
           {booking.completedAt ? <Row label="Service completed" value={formatIstDateTime(booking.completedAt)} /> : null}
           {booking.details?.seatsRequested ? <Row label="Seats" value={String(booking.details.seatsRequested)} /> : null}

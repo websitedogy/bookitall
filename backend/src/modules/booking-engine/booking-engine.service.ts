@@ -1361,6 +1361,8 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
           hotelName: hotel.name,
           roomTypeId: room.id,
           roomName: room.name,
+          checkInTime: hotel.checkInTime || '12:00',
+          checkOutTime: hotel.checkOutTime || '11:00',
           maxGuestsPerRoom: room.maxGuests,
           nights,
           quantity: validated.rooms,
@@ -1569,6 +1571,8 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
           ...meta,
           hotelName: listing.title,
           roomName: resolvedRoomName,
+          checkInTime: String(listing.fields?.checkInTime || '12:00'),
+          checkOutTime: String(listing.fields?.checkOutTime || '11:00'),
           maxGuestsPerRoom,
           nights,
           quantity: validated.rooms,
@@ -1834,16 +1838,39 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private vendorOrderSummary(booking: Booking) {
+    const title = this.bookingTitle(booking);
+    if (booking.type !== BookingType.HOTEL) return title;
+    const details = booking.details ?? {};
+    const room = String(details.roomName ?? '').trim();
+    const rooms = Number(details.quantity ?? 1);
+    const guests = Number(details.guests ?? 0);
+    const children = Number(details.children ?? 0);
+    const checkIn = String(details.checkIn ?? '').slice(0, 10);
+    const checkOut = String(details.checkOut ?? '').slice(0, 10);
+    const checkInTime = String(details.checkInTime ?? '').trim();
+    const parts = [
+      title,
+      room || null,
+      Number.isFinite(rooms) && rooms > 0 ? `${rooms} room${rooms === 1 ? '' : 's'}` : null,
+      Number.isFinite(guests) && guests > 0 ? `${guests} member${guests === 1 ? '' : 's'}` : null,
+      Number.isFinite(children) && children > 0 ? `${children} child${children === 1 ? '' : 'ren'}` : null,
+      checkIn && checkOut ? `${checkIn} to ${checkOut}` : null,
+      checkInTime ? `Check-in ${checkInTime}` : null,
+    ].filter(Boolean);
+    return parts.join(' · ');
+  }
+
   private async alertVendor(booking: Booking) {
     const target = booking.partnerId || booking.assigneeId;
     if (!target) return;
-    const title = this.bookingTitle(booking);
+    const summary = this.vendorOrderSummary(booking);
     this.vendorPushState.set(booking.id, { lastSentAt: Date.now(), count: 1 });
     await this.notify(
       target,
       NotificationType.BOOKING_CREATED,
       'New order',
-      `Accept or reject ${title}`,
+      `Accept or reject ${summary}`,
       {
         href: '/vendors/my-orders',
         bookingId: booking.id,
@@ -1909,11 +1936,11 @@ export class BookingEngineService implements OnModuleInit, OnModuleDestroy {
           ) {
             const nextCount = (state?.count ?? 0) + 1;
             this.vendorPushState.set(booking.id, { lastSentAt: now, count: nextCount });
-            const title = this.bookingTitle(booking);
+            const summary = this.vendorOrderSummary(booking);
             void this.notifications
               .pushToUser(target, {
                 title: 'New order waiting',
-                body: `Accept or reject ${title}`,
+                body: `Accept or reject ${summary}`,
                 url: '/vendors/my-orders',
                 tag: `booking-${booking.id}-${nextCount - 1}`,
                 ring: true,
