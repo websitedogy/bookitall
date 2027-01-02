@@ -6,6 +6,23 @@ import { persist } from "zustand/middleware";
 
 export type ProfileGender = "MALE" | "FEMALE" | "OTHER";
 export type ProfileStatus = "PENDING" | "COMPLETE";
+export type SavedAddressLabel = "HOME" | "WORK" | "OTHER";
+
+export type SavedAddress = {
+  id: string;
+  label: SavedAddressLabel;
+  customLabel?: string;
+  recipientName?: string;
+  recipientPhone?: string;
+  houseNumber?: string;
+  landmark?: string;
+  state?: string;
+  pincode?: string;
+  address: string;
+  lat?: number | null;
+  lng?: number | null;
+  isDefault?: boolean;
+};
 
 export type AuthUser = {
   id: string;
@@ -20,6 +37,7 @@ export type AuthUser = {
   pincode?: string | null;
   addressLatitude?: number | null;
   addressLongitude?: number | null;
+  savedAddresses?: SavedAddress[];
   profileStatus?: ProfileStatus;
   missingFields?: string[];
   role: "CUSTOMER" | "PARTNER" | "DRIVER" | "TECHNICIAN" | "SUPER_ADMIN" | "SUB_EDITOR";

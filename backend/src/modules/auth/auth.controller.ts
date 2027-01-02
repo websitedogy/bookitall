@@ -1,6 +1,6 @@
-import { BadRequestException, Body, Controller, Get, Patch, Post, Query, UnauthorizedException, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query, UnauthorizedException, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { AuthService } from './auth.service';
-import { ChangePasswordDto, GoogleAuthDto, LoginDto, PhoneAuthDto, RegisterDto, UpdateProfileDto } from './dto/auth.dto';
+import { ChangePasswordDto, GoogleAuthDto, LoginDto, PhoneAuthDto, RegisterDto, SavedAddressDto, UpdateProfileDto } from './dto/auth.dto';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { photoInterceptor } from '../../common/uploads/photos.interceptor';
@@ -61,6 +61,25 @@ export class AuthController {
   @Patch('me')
   updateMe(@CurrentUser('id') userId: string, @Body() dto: UpdateProfileDto) {
     return this.auth.updateProfile(userId, dto);
+  }
+
+  @Post('me/addresses')
+  addAddress(@CurrentUser('id') userId: string, @Body() dto: SavedAddressDto) {
+    return this.auth.addSavedAddress(userId, dto);
+  }
+
+  @Patch('me/addresses/:id')
+  updateAddress(
+    @CurrentUser('id') userId: string,
+    @Param('id') addressId: string,
+    @Body() dto: SavedAddressDto,
+  ) {
+    return this.auth.updateSavedAddress(userId, addressId, dto);
+  }
+
+  @Delete('me/addresses/:id')
+  removeAddress(@CurrentUser('id') userId: string, @Param('id') addressId: string) {
+    return this.auth.removeSavedAddress(userId, addressId);
   }
 
   @Post('me/avatar')

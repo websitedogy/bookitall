@@ -11,6 +11,7 @@ import { mediaUrl } from "@/shared/lib/stable-image";
 import { cn } from "@/shared/lib/cn";
 import { missingProfileFields } from "../lib/profile-completeness";
 import { ProfileStatusBadge } from "./profile-status-badge";
+import { SavedAddressesSection } from "@/features/addresses/saved-addresses-section";
 
 type FormState = {
   nickname: string;
@@ -302,6 +303,8 @@ export function ProfilePage() {
           {saving ? "Saving…" : "Save"}
         </button>
       </form>
+
+      <SavedAddressesSection />
 
       <ReferralShareCard userId={user.id} />
     </div>

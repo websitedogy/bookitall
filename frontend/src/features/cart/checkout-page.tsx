@@ -3,12 +3,21 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CreditCard, Smartphone, Wallet } from "lucide-react";
+import { CreditCard, LocateFixed, Loader2, Plus, Smartphone, UserRound, Wallet } from "lucide-react";
 import { useAuth, useAuthHydrated } from "@/features/auth/store";
 import { api, ApiError } from "@/shared/lib/api";
 import { cn } from "@/shared/lib/cn";
 import { inr } from "@/shared/lib/format";
-import { readSavedLocation } from "@/shared/lib/geo";
+import { getExactPosition, getQuickPosition, locateExactPlace, readSavedLocation, writeSavedLocation } from "@/shared/lib/geo";
+import {
+  savedAddressDisplayLabel,
+  savedAddressFullLine,
+  toSavedLocationFromAddress,
+  type SavedAddress,
+} from "@/shared/lib/saved-addresses";
+import { AddressFormModal } from "@/features/addresses/address-form-modal";
+import { AddressLabelIcon } from "@/features/addresses/address-label-icon";
+import { useSavedAddresses } from "@/features/addresses/use-saved-addresses";
 import { trackBeginCheckout } from "@/shared/lib/analytics";
 import { useCart } from "./store";
 import { cartTotals, lineSubtotal, nightsBetween } from "./pricing";
@@ -32,12 +41,22 @@ export function CheckoutPage() {
   const ready = useAuthHydrated();
   const token = useAuth((s) => s.accessToken);
   const user = useAuth((s) => s.user);
+  const savedAddresses = useSavedAddresses();
   const items = useCart((s) => s.items);
   const clear = useCart((s) => s.clear);
   const localTotals = cartTotals(items);
 
   const [address, setAddress] = useState("");
+  const [addressLabel, setAddressLabel] = useState("");
+  const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [addressLat, setAddressLat] = useState<number | null>(null);
+  const [addressLng, setAddressLng] = useState<number | null>(null);
   const [editAddress, setEditAddress] = useState(false);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [forOther, setForOther] = useState(false);
+  const [recipientName, setRecipientName] = useState("");
+  const [recipientPhone, setRecipientPhone] = useState("");
   const [draft, setDraft] = useState<PaymentDraft>(() => emptyPayment("CASH"));
   const [advanceChannel, setAdvanceChannel] = useState<"UPI" | "RAZORPAY">("UPI");
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -110,9 +129,18 @@ export function CheckoutPage() {
   }, [ready, token, router]);
 
   useEffect(() => {
-    const fromCart = items.map((item) => item.address || item.pickupAddress).find((value) => value?.trim());
-    if (fromCart) {
-      setAddress(fromCart);
+    const withGuest = items.find((item) => item.bookedForOther || item.guestName?.trim() || item.guestPhone?.trim());
+    if (withGuest?.bookedForOther) {
+      setForOther(true);
+      setRecipientName(withGuest.guestName?.trim() ?? "");
+      setRecipientPhone((withGuest.guestPhone ?? "").replace(/\D/g, "").slice(-10));
+    }
+    const cartItemWithAddr = items.find((item) => (item.address || item.pickupAddress)?.trim());
+    if (cartItemWithAddr) {
+      setAddress(cartItemWithAddr.address || cartItemWithAddr.pickupAddress || "");
+      setAddressLabel(cartItemWithAddr.addressLabel || "");
+      setAddressLat(cartItemWithAddr.customerLat ?? null);
+      setAddressLng(cartItemWithAddr.customerLng ?? null);
       return;
     }
     const saved = readSavedLocation();
@@ -124,7 +152,86 @@ export function CheckoutPage() {
     const full = saved.full || [saved.line1, saved.line2].filter(Boolean).join(", ");
     const next = pin && full && !full.toLowerCase().includes(pin.toLowerCase()) ? `${pin}, ${full}` : full || pin;
     if (next) setAddress(next);
+    if (saved.savedAddressLabel) setAddressLabel(saved.savedAddressLabel);
+    if (saved.savedAddressId) setSelectedAddressId(saved.savedAddressId);
+    if (saved.lat != null) setAddressLat(saved.lat);
+    if (saved.lng != null) setAddressLng(saved.lng);
+    if (saved.recipientName || saved.recipientPhone) {
+      setForOther(true);
+      setRecipientName(saved.recipientName ?? "");
+      setRecipientPhone((saved.recipientPhone ?? "").replace(/\D/g, "").slice(-10));
+    }
   }, [items]);
+
+  function applySavedAddress(item: SavedAddress) {
+    const full = savedAddressFullLine(item) || item.address;
+    setSelectedAddressId(item.id);
+    setAddressLabel(savedAddressDisplayLabel(item));
+    setAddress(full);
+    setAddressLat(item.lat ?? null);
+    setAddressLng(item.lng ?? null);
+    setEditAddress(false);
+    setError("");
+    if (item.recipientName?.trim() || item.recipientPhone?.trim()) {
+      setForOther(true);
+      setRecipientName(item.recipientName?.trim() ?? "");
+      setRecipientPhone((item.recipientPhone ?? "").replace(/\D/g, "").slice(-10));
+    } else {
+      setForOther(false);
+      setRecipientName("");
+      setRecipientPhone("");
+    }
+    writeSavedLocation(toSavedLocationFromAddress(item));
+  }
+
+  async function detectCurrentAddress() {
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      setError("Location requires HTTPS, or add an address manually.");
+      return;
+    }
+    setLocatingGps(true);
+    setError("");
+    try {
+      const pos = await getExactPosition(12000).catch((err) => {
+        if ((err as { code?: number })?.code === 1) throw err;
+        return getQuickPosition(6000);
+      });
+      const place = await locateExactPlace(pos.coords.latitude, pos.coords.longitude);
+      const pin = [place.houseNumber, place.buildingName].filter(Boolean).join(", ");
+      const full = place.full || [place.line1, place.line2].filter(Boolean).join(", ");
+      const next = pin && full && !full.toLowerCase().includes(pin.toLowerCase()) ? `${pin}, ${full}` : full || pin;
+      setAddress(next);
+      setAddressLabel("Current location");
+      setSelectedAddressId("");
+      setAddressLat(pos.coords.latitude);
+      setAddressLng(pos.coords.longitude);
+      setEditAddress(false);
+      writeSavedLocation({ ...place, lat: pos.coords.latitude, lng: pos.coords.longitude, source: "gps" });
+    } catch {
+      setError("Allow location permission in your browser settings, or select/add an address below.");
+    } finally {
+      setLocatingGps(false);
+    }
+  }
+
+  function checkoutPayloadItems() {
+    const cleanAddr = address.trim();
+    const cleanRecipientName = forOther ? recipientName.trim() : "";
+    const cleanRecipientPhone = forOther ? recipientPhone.replace(/\D/g, "").slice(-10) : "";
+    return toCheckoutItems(items, cleanAddr).map((item) => ({
+      ...item,
+      address: cleanAddr || item.address,
+      details: {
+        ...item.details,
+        customerLat: addressLat ?? item.details.customerLat,
+        customerLng: addressLng ?? item.details.customerLng,
+        addressLabel: addressLabel || item.details.addressLabel,
+        bookedForOther: forOther || item.details.bookedForOther,
+        customerName: cleanRecipientName || item.details.customerName,
+        customerPhone: cleanRecipientPhone || item.details.customerPhone,
+      },
+    }));
+  }
 
   useEffect(() => {
     if (!token || !items.length) return;
@@ -162,6 +269,11 @@ export function CheckoutPage() {
       setError("Add a service address so the vendor can reach you.");
       return;
     }
+    const cleanRecipientPhone = forOther ? recipientPhone.replace(/\D/g, "").slice(-10) : "";
+    if (forOther && cleanRecipientPhone && !/^\d{10}$/.test(cleanRecipientPhone)) {
+      setError("Enter a valid 10-digit mobile number for this person.");
+      return;
+    }
     if (activeMethod === "UPI") {
       const upiError = validatePaymentDraft({
         method: "UPI",
@@ -187,10 +299,10 @@ export function CheckoutPage() {
             method: "POST",
             token,
             body: JSON.stringify({
-              items: toCheckoutItems(items, address.trim()),
+              items: checkoutPayloadItems(),
               address: address.trim(),
-              customerName: items.find((item) => item.guestName?.trim())?.guestName?.trim() || user?.fullName,
-              customerPhone: items.find((item) => item.guestPhone?.trim())?.guestPhone?.trim() || user?.phone,
+              customerName: (forOther ? recipientName.trim() : "") || items.find((item) => item.guestName?.trim())?.guestName?.trim() || user?.fullName,
+              customerPhone: (forOther ? recipientPhone.replace(/\D/g, "").slice(-10) : "") || items.find((item) => item.guestPhone?.trim())?.guestPhone?.trim() || user?.phone,
               pay: false,
             }),
           });
@@ -257,11 +369,11 @@ export function CheckoutPage() {
         method: "POST",
         token,
         body: JSON.stringify({
-          items: toCheckoutItems(items, address.trim()),
+          items: checkoutPayloadItems(),
           ...paymentPayload(submitDraft, proofUrl),
           address: address.trim(),
-          customerName: items.find((item) => item.guestName?.trim())?.guestName?.trim() || user?.fullName,
-          customerPhone: items.find((item) => item.guestPhone?.trim())?.guestPhone?.trim() || user?.phone,
+          customerName: (forOther ? recipientName.trim() : "") || items.find((item) => item.guestName?.trim())?.guestName?.trim() || user?.fullName,
+          customerPhone: (forOther ? recipientPhone.replace(/\D/g, "").slice(-10) : "") || items.find((item) => item.guestPhone?.trim())?.guestPhone?.trim() || user?.phone,
           pay: true,
         }),
       });
@@ -315,8 +427,18 @@ export function CheckoutPage() {
 
         <section className="rounded-[28px] bg-white p-5 shadow-[var(--studio-shadow)] ring-1 ring-[var(--studio-line)]">
           <h2 className="font-semibold">Your details</h2>
-          <p className="mt-2 text-sm">{guest?.guestName?.trim() || user?.fullName}</p>
-          <p className="text-sm text-[var(--text-muted)]">{guest?.guestPhone?.trim() || user?.phone}</p>
+          <p className="mt-2 text-sm">
+            {(forOther ? recipientName.trim() : "") || guest?.guestName?.trim() || user?.fullName}
+          </p>
+          <p className="text-sm text-[var(--text-muted)]">
+            {(forOther ? recipientPhone.replace(/\D/g, "").slice(-10) : "") || guest?.guestPhone?.trim() || user?.phone}
+          </p>
+          {forOther && (recipientName.trim() || recipientPhone.trim()) ? (
+            <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800 ring-1 ring-teal-200">
+              <UserRound className="h-3 w-3" aria-hidden />
+              Booking for another person
+            </span>
+          ) : null}
           {guest?.guests ? <p className="mt-1 text-sm text-[var(--text-muted)]">{guest.guests} member{guest.guests === 1 ? "" : "s"}</p> : null}
           {guest?.children != null ? (
             <p className="text-sm text-[var(--text-muted)]">{guest.children > 0 ? `${guest.children} child${guest.children === 1 ? "" : "ren"}` : "No children"}</p>
@@ -342,29 +464,131 @@ export function CheckoutPage() {
 
         {needsAddress ? (
           <section className="rounded-[28px] bg-white p-5 shadow-[var(--studio-shadow)] ring-1 ring-[var(--studio-line)]">
-            <div className="flex items-start justify-between gap-3">
-              <h2 className="font-semibold">Service address</h2>
-              {address.trim() && !editAddress ? (
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-semibold">Service address</h2>
+                {addressLabel ? (
+                  <p className="mt-0.5 text-xs font-medium text-[#0f766e]">{addressLabel}</p>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  className="text-xs font-semibold text-[var(--primary)]"
-                  onClick={() => setEditAddress(true)}
+                  disabled={locatingGps}
+                  onClick={() => void detectCurrentAddress()}
+                  className="inline-flex h-8 items-center gap-1 rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-200 disabled:opacity-60"
                 >
-                  Change
+                  {locatingGps ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <LocateFixed className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden />}
+                  {locatingGps ? "Detecting…" : "Current"}
                 </button>
-              ) : null}
+                <button
+                  type="button"
+                  onClick={() => setAddModalOpen(true)}
+                  className="inline-flex h-8 items-center gap-1 rounded-full bg-[#e6f4f1] px-3 text-xs font-semibold text-[#0f3d38] hover:bg-[#d5ece7]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden />
+                  Add address
+                </button>
+                {address.trim() && !editAddress ? (
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-[var(--primary)]"
+                    onClick={() => setEditAddress(true)}
+                  >
+                    Edit
+                  </button>
+                ) : null}
+              </div>
             </div>
+
             {address.trim() && !editAddress ? (
               <p className="mt-3 text-sm leading-relaxed text-[var(--text)]">{address}</p>
             ) : (
               <textarea
                 value={address}
-                onChange={(e) => setAddress(e.target.value)}
+                onChange={(e) => {
+                  setAddress(e.target.value);
+                  setSelectedAddressId("");
+                  setAddressLabel("");
+                  setAddressLat(null);
+                  setAddressLng(null);
+                }}
                 rows={3}
-                placeholder="House no, building name, street, landmark, city"
+                placeholder="House no, building name, landmark, street, area, city"
                 className="mt-3 w-full rounded-2xl border border-[var(--border)] px-3 py-3 text-sm"
               />
             )}
+
+            {savedAddresses.length > 0 ? (
+              <div className="mt-4">
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+                  Saved addresses
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {savedAddresses.map((item) => {
+                    const active = selectedAddressId === item.id;
+                    const display = savedAddressDisplayLabel(item);
+                    const full = savedAddressFullLine(item);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => applySavedAddress(item)}
+                        className={cn(
+                          "flex items-start gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition",
+                          active
+                            ? "border-[#0f766e] bg-[#f0fdfa] ring-1 ring-[#0f766e]"
+                            : "border-slate-200 bg-slate-50/70 hover:bg-slate-100",
+                        )}
+                      >
+                        <AddressLabelIcon
+                          label={item.label}
+                          className={cn("mt-0.5 h-4 w-4 shrink-0", active ? "text-[#0f766e]" : "text-slate-500")}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-semibold text-slate-900">
+                            {display}
+                            {item.recipientName ? ` · ${item.recipientName}` : ""}
+                          </span>
+                          <span className="mt-0.5 block truncate text-[11px] text-slate-500">{full}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={forOther}
+                  onChange={(e) => setForOther(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#0f3d38]"
+                />
+                <UserRound className="h-3.5 w-3.5 text-[#0f766e]" aria-hidden />
+                Booking for another person?
+              </label>
+              {forOther ? (
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                  <input
+                    value={recipientName}
+                    onChange={(e) => setRecipientName(e.target.value)}
+                    placeholder="Person name"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#0f766e]"
+                  />
+                  <input
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={recipientPhone}
+                    onChange={(e) => setRecipientPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                    placeholder="10-digit mobile"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#0f766e]"
+                  />
+                </div>
+              ) : null}
+            </div>
           </section>
         ) : null}
 
@@ -499,6 +723,16 @@ export function CheckoutPage() {
                 : "Cash on delivery — no money is collected now."}
         </p>
       </aside>
+      {addModalOpen ? (
+        <AddressFormModal
+          defaultLabel={forOther ? "OTHER" : "HOME"}
+          onClose={() => setAddModalOpen(false)}
+          onSaved={(saved) => {
+            setAddModalOpen(false);
+            applySavedAddress(saved);
+          }}
+        />
+      ) : null}
     </form>
   );
 }

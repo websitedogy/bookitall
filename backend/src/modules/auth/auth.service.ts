@@ -2,16 +2,19 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { UsersService } from '../users/users.service';
+import type { SavedAddressRecord } from '../users/entities/user.entity';
 import { RedisService } from '../../infrastructure/redis/redis.service';
 import { WalletService } from '../wallet/wallet.service';
 import { FirebaseAuthService } from './firebase-auth.service';
-import { GoogleAuthDto, PhoneAuthDto, RegisterDto, UpdateProfileDto } from './dto/auth.dto';
+import { GoogleAuthDto, PhoneAuthDto, RegisterDto, SavedAddressDto, UpdateProfileDto } from './dto/auth.dto';
 import { REDIS_KEYS } from '../../common/constants/app.constants';
 import { UserRole, UserStatus, isPanelRole } from '../../common/enums/user-role.enum';
 import { normalizeMobile } from '../../common/utils/phone';
@@ -288,6 +291,83 @@ export class AuthService {
   async updateAvatar(userId: string, filename: string) {
     const user = await this.users.getOrFail(userId);
     user.avatarUrl = `/uploads/avatars/${filename}`;
+    await this.users.save(user);
+    return this.users.toSafe(user);
+  }
+
+  private normalizeSavedAddress(dto: SavedAddressDto, id: string): SavedAddressRecord {
+    const address = dto.address.trim();
+    if (address.length < 3) {
+      throw new BadRequestException('Enter a valid address');
+    }
+    return {
+      id,
+      label: dto.label,
+      customLabel: dto.customLabel?.trim() || undefined,
+      recipientName: dto.recipientName?.trim() || undefined,
+      recipientPhone: dto.recipientPhone ? normalizeMobile(dto.recipientPhone) || undefined : undefined,
+      houseNumber: dto.houseNumber?.trim() || undefined,
+      landmark: dto.landmark?.trim() || undefined,
+      state: dto.state?.trim() || undefined,
+      pincode: dto.pincode?.replace(/\D/g, '').slice(0, 6) || undefined,
+      address,
+      lat: typeof dto.lat === 'number' && Number.isFinite(dto.lat) ? dto.lat : null,
+      lng: typeof dto.lng === 'number' && Number.isFinite(dto.lng) ? dto.lng : null,
+      isDefault: Boolean(dto.isDefault),
+    };
+  }
+
+  async addSavedAddress(userId: string, dto: SavedAddressDto) {
+    const user = await this.users.getOrFail(userId);
+    const list = Array.isArray(user.savedAddresses) ? [...user.savedAddresses] : [];
+    if (list.length >= 20) {
+      throw new BadRequestException('You can save up to 20 addresses.');
+    }
+    const next = this.normalizeSavedAddress(dto, randomUUID());
+    const makeDefault = next.isDefault || list.length === 0;
+    const updated = makeDefault
+      ? [{ ...next, isDefault: true }, ...list.map((item) => ({ ...item, isDefault: false }))]
+      : [...list, { ...next, isDefault: false }];
+    user.savedAddresses = updated;
+    if (makeDefault && !user.personalAddress) {
+      user.personalAddress = [next.houseNumber, next.address, next.state].filter(Boolean).join(', ');
+      if (next.pincode) user.pincode = next.pincode;
+      if (next.lat != null) user.addressLatitude = next.lat;
+      if (next.lng != null) user.addressLongitude = next.lng;
+    }
+    await this.users.save(user);
+    return this.users.toSafe(user);
+  }
+
+  async updateSavedAddress(userId: string, addressId: string, dto: SavedAddressDto) {
+    const user = await this.users.getOrFail(userId);
+    const list = Array.isArray(user.savedAddresses) ? [...user.savedAddresses] : [];
+    const index = list.findIndex((item) => item.id === addressId);
+    if (index === -1) {
+      throw new NotFoundException('Saved address not found');
+    }
+    const next = this.normalizeSavedAddress(dto, addressId);
+    const makeDefault = next.isDefault || list[index].isDefault;
+    const updated = list.map((item, i) => {
+      if (i === index) return { ...next, isDefault: Boolean(makeDefault) };
+      return makeDefault ? { ...item, isDefault: false } : item;
+    });
+    user.savedAddresses = updated;
+    await this.users.save(user);
+    return this.users.toSafe(user);
+  }
+
+  async removeSavedAddress(userId: string, addressId: string) {
+    const user = await this.users.getOrFail(userId);
+    const list = Array.isArray(user.savedAddresses) ? user.savedAddresses : [];
+    const filtered = list.filter((item) => item.id !== addressId);
+    if (filtered.length === list.length) {
+      throw new NotFoundException('Saved address not found');
+    }
+    if (filtered.length > 0 && !filtered.some((item) => item.isDefault)) {
+      filtered[0] = { ...filtered[0], isDefault: true };
+    }
+    user.savedAddresses = filtered;
     await this.users.save(user);
     return this.users.toSafe(user);
   }

@@ -7,6 +7,10 @@ export type SavedLocation = StreetAddress & {
   lat?: number;
   lng?: number;
   source?: "search" | "city" | "gps";
+  savedAddressId?: string;
+  savedAddressLabel?: string;
+  recipientName?: string;
+  recipientPhone?: string;
 };
 
 export function readSavedLocation(): SavedLocation | null {

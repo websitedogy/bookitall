@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, LocateFixed, MapPin } from "lucide-react";
+import { ChevronDown, LocateFixed, MapPin, Plus } from "lucide-react";
 import type { StreetAddress } from "@/shared/lib/format-address";
 import { navbarPinLabel } from "@/shared/lib/format-address";
 import {
   getExactPosition,
   getQuickPosition,
+  LIVE_LOCATION_CHANGE_EVENT,
   locateExactPlace,
   readRecentLocations,
   readSavedLocation,
@@ -14,6 +15,14 @@ import {
   writeSavedLocation,
   type SavedLocation,
 } from "@/shared/lib/geo";
+import {
+  savedAddressDisplayLabel,
+  savedAddressFullLine,
+  toSavedLocationFromAddress,
+} from "@/shared/lib/saved-addresses";
+import { AddressFormModal } from "@/features/addresses/address-form-modal";
+import { AddressLabelIcon } from "@/features/addresses/address-label-icon";
+import { useSavedAddresses } from "@/features/addresses/use-saved-addresses";
 
 const POPULAR_PLACES: Array<StreetAddress & { lat: number; lng: number }> = [
   { line1: "Hyderabad", line2: "Telangana", full: "Hyderabad, Telangana", lat: 17.385, lng: 78.4867 },
@@ -47,11 +56,13 @@ export function LiveLocation({
   homePage?: boolean;
   mobileCompact?: boolean;
 }) {
-  const [place, setPlace] = useState<StreetAddress | null>(null);
+  const [place, setPlace] = useState<SavedLocation | null>(null);
+  const savedAddresses = useSavedAddresses();
   const [recent, setRecent] = useState<SavedLocation[]>([]);
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  const [addModalOpen, setAddModalOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [locationError, setLocationError] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -63,6 +74,13 @@ export function LiveLocation({
     if (saved) setPlace(saved);
     setRecent(readRecentLocations());
     if (!saved) void detect();
+    const syncSaved = () => {
+      const latest = readSavedLocation();
+      if (latest) setPlace(latest);
+      setRecent(readRecentLocations());
+    };
+    window.addEventListener(LIVE_LOCATION_CHANGE_EVENT, syncSaved);
+    return () => window.removeEventListener(LIVE_LOCATION_CHANGE_EVENT, syncSaved);
   }, []);
 
   useEffect(() => {
@@ -167,7 +185,13 @@ export function LiveLocation({
     }
   }
 
-  const label = busy ? "Detecting…" : place ? navbarPinLabel(place) : "Your location";
+  const label = busy
+    ? "Detecting…"
+    : place
+      ? place.savedAddressLabel
+        ? `${place.savedAddressLabel} · ${navbarPinLabel(place)}`
+        : navbarPinLabel(place)
+      : "Your location";
   const currentHint = busy ? "Finding your area…" : locationError || place?.full || place?.line1 || "Detect your area";
   const searching = query.trim().length >= 2;
   const popular = pickPopular(recent);
@@ -244,6 +268,18 @@ export function LiveLocation({
             </span>
           </button>
 
+          <button
+            type="button"
+            className="flex w-full items-center gap-3 border-t border-[#eef2f6] px-3.5 py-2.5 text-left text-sm font-semibold text-[#0f766e] hover:bg-[#f0fdfa]"
+            onClick={() => {
+              setOpen(false);
+              setAddModalOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4 shrink-0" aria-hidden />
+            <span className="truncate">Add address (Home / Work / Other)</span>
+          </button>
+
           {searching ? (
             <>
               <div className="mx-3 border-t border-[#eef2f6]" />
@@ -276,6 +312,49 @@ export function LiveLocation({
             </>
           ) : (
             <>
+              {savedAddresses.length > 0 ? (
+                <>
+                  <div className="mx-3 border-t border-[#eef2f6]" />
+                  <p className="px-3.5 pb-1 pt-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#9ca3af]">
+                    Saved addresses
+                  </p>
+                  {savedAddresses.map((item) => {
+                    const active = place?.savedAddressId === item.id;
+                    const display = savedAddressDisplayLabel(item);
+                    const full = savedAddressFullLine(item);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        className="flex w-full items-start gap-3 px-3.5 py-2.5 text-left hover:bg-[#f8fafc]"
+                        onClick={() => {
+                          remember(toSavedLocationFromAddress(item));
+                          setOpen(false);
+                        }}
+                      >
+                        <AddressLabelIcon
+                          label={item.label}
+                          className={`mt-0.5 h-4 w-4 shrink-0 ${active ? "text-[#0f766e]" : "text-[#64748b]"}`}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-semibold text-[#111827]">{display}</span>
+                            {item.recipientName ? (
+                              <span className="truncate text-[11px] font-medium text-[#0f766e]">
+                                · {item.recipientName}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="mt-0.5 block truncate text-[12px] text-[#6b7280]">{full}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
+              ) : null}
+
               {recent.length > 0 ? (
                 <>
                   <div className="mx-3 border-t border-[#eef2f6]" />
@@ -331,6 +410,16 @@ export function LiveLocation({
             </>
           )}
         </div>
+      ) : null}
+
+      {addModalOpen ? (
+        <AddressFormModal
+          onClose={() => setAddModalOpen(false)}
+          onSaved={(saved) => {
+            setAddModalOpen(false);
+            remember(toSavedLocationFromAddress(saved));
+          }}
+        />
       ) : null}
     </div>
   );

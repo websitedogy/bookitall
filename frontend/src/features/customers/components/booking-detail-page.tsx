@@ -294,7 +294,14 @@ export function BookingDetailPage({ id }: { id: string }) {
             <Row label="Children" value={Number(booking.details.children) > 0 ? String(booking.details.children) : "None"} />
           ) : null}
           {serviceLocationOf(booking) && (booking.partnerId !== userId || vendorSeesCustomerLocation(booking)) ? (
-            <Row label={booking.partnerId === userId ? "Customer location" : "Service location"} value={serviceLocationOf(booking)} />
+            <Row
+              label={booking.partnerId === userId ? "Customer location" : "Service location"}
+              value={
+                booking.details?.addressLabel
+                  ? `${String(booking.details.addressLabel)} · ${serviceLocationOf(booking)}`
+                  : serviceLocationOf(booking)
+              }
+            />
           ) : waitingAdmin && booking.partnerId === userId ? (
             <Row label="Customer location" value="Visible after admin accepts this order." />
           ) : null}

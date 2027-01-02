@@ -25,6 +25,8 @@ export function toCheckoutItems(items: CartItem[], address?: string) {
       customerPhone: item.guestPhone,
       customerLat: item.customerLat,
       customerLng: item.customerLng,
+      addressLabel: item.addressLabel,
+      bookedForOther: item.bookedForOther,
     },
   }));
 }

@@ -3,6 +3,24 @@ import { BaseEntity } from '../../../common/entities/base.entity';
 import { PartnerType, UserGender, UserRole, UserStatus, VerificationStatus } from '../../../common/enums/user-role.enum';
 import { Wallet } from '../../wallet/entities/wallet.entity';
 
+export type SavedAddressLabel = 'HOME' | 'WORK' | 'OTHER';
+
+export type SavedAddressRecord = {
+  id: string;
+  label: SavedAddressLabel;
+  customLabel?: string;
+  recipientName?: string;
+  recipientPhone?: string;
+  houseNumber?: string;
+  landmark?: string;
+  state?: string;
+  pincode?: string;
+  address: string;
+  lat?: number | null;
+  lng?: number | null;
+  isDefault?: boolean;
+};
+
 @Entity({ name: 'users' })
 export class User extends BaseEntity {
   @Column({ type: 'varchar', length: 120 })
@@ -48,6 +66,9 @@ export class User extends BaseEntity {
 
   @Column({ type: 'double precision', nullable: true })
   addressLongitude!: number | null;
+
+  @Column({ type: 'jsonb', default: () => "'[]'::jsonb" })
+  savedAddresses!: SavedAddressRecord[];
 
   @Column({ type: 'enum', enum: PartnerType, nullable: true })
   partnerType!: PartnerType | null;

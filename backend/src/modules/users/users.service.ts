@@ -1,14 +1,14 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
-import { User } from './entities/user.entity';
+import { User, type SavedAddressRecord } from './entities/user.entity';
 import { PartnerType, UserRole, UserStatus } from '../../common/enums/user-role.enum';
 import { normalizeMobile } from '../../common/utils/phone';
 import { isPlaceholderEmail, publicEmail } from '../../common/utils/email';
 import { profileStatusOf } from './profile-completeness';
 
 @Injectable()
-export class UsersService {
+export class UsersService implements OnModuleInit {
   private readonly logger = new Logger(UsersService.name);
 
   constructor(
@@ -16,6 +16,12 @@ export class UsersService {
     private readonly users: Repository<User>,
     private readonly dataSource: DataSource,
   ) {}
+
+  async onModuleInit() {
+    await this.dataSource.query(
+      `ALTER TABLE users ADD COLUMN IF NOT EXISTS saved_addresses jsonb NOT NULL DEFAULT '[]'::jsonb`,
+    );
+  }
 
   findByEmail(email: string) {
     const value = email?.trim().toLowerCase();
@@ -243,6 +249,7 @@ export class UsersService {
     const { passwordHash: _passwordHash, ...safe } = user;
     return {
       ...safe,
+      savedAddresses: Array.isArray(user.savedAddresses) ? user.savedAddresses : [],
       phone: user.role === UserRole.SUB_EDITOR ? null : user.phone,
       email: publicEmail(user.email) || null,
       dateOfBirth: dateOnly(user.dateOfBirth),
@@ -284,6 +291,24 @@ export class UsersService {
     keeper.pincode = keeper.pincode || extra.pincode;
     keeper.addressLatitude = keeper.addressLatitude ?? extra.addressLatitude;
     keeper.addressLongitude = keeper.addressLongitude ?? extra.addressLongitude;
+    const mergedAddresses = this.mergeSavedAddresses(keeper.savedAddresses, extra.savedAddresses);
+    if (mergedAddresses.length) {
+      keeper.savedAddresses = mergedAddresses;
+    }
+  }
+
+  private mergeSavedAddresses(primary?: SavedAddressRecord[] | null, extra?: SavedAddressRecord[] | null): SavedAddressRecord[] {
+    const out: SavedAddressRecord[] = [];
+    const seen = new Set<string>();
+    for (const item of [...(Array.isArray(primary) ? primary : []), ...(Array.isArray(extra) ? extra : [])]) {
+      if (!item?.address?.trim()) continue;
+      const key = `${item.label}|${(item.houseNumber || '').toLowerCase()}|${item.address.trim().toLowerCase()}|${(item.recipientPhone || '').trim()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+      if (out.length >= 20) break;
+    }
+    return out;
   }
 
   private isPlaceholderEmail(email?: string | null) {

@@ -1,8 +1,10 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsEmail,
   IsEnum,
+  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -163,4 +165,83 @@ export class UpdateProfileDto {
   @Type(() => Number)
   @IsNumber()
   addressLongitude?: number | null;
+}
+
+export class SavedAddressDto {
+  @IsIn(['HOME', 'WORK', 'OTHER'])
+  label!: 'HOME' | 'WORK' | 'OTHER';
+
+  @IsOptional()
+  @Transform(({ value }) => emptyToNull(value))
+  @ValidateIf((_, value) => value != null)
+  @IsString()
+  @MaxLength(60)
+  customLabel?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => emptyToNull(value))
+  @ValidateIf((_, value) => value != null)
+  @IsString()
+  @MaxLength(100)
+  recipientName?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => {
+    const digits = String(value ?? '').replace(/\D/g, '').slice(-10);
+    return digits || null;
+  })
+  @ValidateIf((_, value) => value != null)
+  @Matches(/^\d{10}$/, { message: 'Enter a 10-digit mobile number' })
+  recipientPhone?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => emptyToNull(value))
+  @ValidateIf((_, value) => value != null)
+  @IsString()
+  @MaxLength(80)
+  houseNumber?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => emptyToNull(value))
+  @ValidateIf((_, value) => value != null)
+  @IsString()
+  @MaxLength(120)
+  landmark?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => emptyToNull(value))
+  @ValidateIf((_, value) => value != null)
+  @IsString()
+  @MaxLength(80)
+  state?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => {
+    const digits = String(value ?? '').replace(/\D/g, '').slice(0, 6);
+    return digits || null;
+  })
+  @ValidateIf((_, value) => value != null)
+  @Matches(/^\d{6}$/, { message: 'Enter a 6-digit pincode' })
+  pincode?: string | null;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  address!: string;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value != null)
+  @Type(() => Number)
+  @IsNumber()
+  lat?: number | null;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value != null)
+  @Type(() => Number)
+  @IsNumber()
+  lng?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  isDefault?: boolean;
 }

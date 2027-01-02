@@ -27,6 +27,8 @@ export type CartItem = {
   dropAddress?: string;
   customerLat?: number;
   customerLng?: number;
+  addressLabel?: string;
+  bookedForOther?: boolean;
   guestName?: string;
   guestPhone?: string;
   guests?: number;

@@ -3,14 +3,27 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Check, Loader2, LocateFixed, MapPin, X } from "lucide-react";
+import { Check, Loader2, LocateFixed, MapPin, Search, UserRound, X } from "lucide-react";
 import { useAuth } from "@/features/auth/store";
 import { useCart } from "@/features/cart/store";
 import { PickupMapPicker } from "@/features/cart/pickup-map-picker";
 import { defaultDate, defaultSlot, pad } from "@/features/cart/pricing";
 import { inr, priceUnitWord } from "@/shared/lib/format";
 import { getExactPosition, getQuickPosition, locateExactPlace, writeSavedLocation } from "@/shared/lib/geo";
-import { withStateDetails } from "@/shared/lib/format-address";
+import { withStateDetails, type StreetAddress } from "@/shared/lib/format-address";
+import {
+  ADDRESS_LABEL_OPTIONS,
+  pinFromAddressText,
+  savedAddressDisplayLabel,
+  savedAddressFullLine,
+  saveUserAddress,
+  toSavedLocationFromAddress,
+  type SavedAddress,
+  type SavedAddressLabel,
+} from "@/shared/lib/saved-addresses";
+import { AddressLabelIcon } from "@/features/addresses/address-label-icon";
+import { useSavedAddresses } from "@/features/addresses/use-saved-addresses";
+import { cn } from "@/shared/lib/cn";
 
 export type BookableRoom = {
   name: string;
@@ -55,6 +68,8 @@ function soonSlot() {
 export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   const router = useRouter();
   const user = useAuth((s) => s.user);
+  const token = useAuth((s) => s.accessToken);
+  const savedAddresses = useSavedAddresses();
   const addItem = useCart((s) => s.addItem);
   const rooms = listing.rooms ?? [];
   const servicesRaw = listing.details?.find((item) =>
@@ -109,7 +124,16 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   const [checkOut, setCheckOut] = useState(isHotel ? "" : defaultDate(2));
   const [address, setAddress] = useState("");
   const [houseNumber, setHouseNumber] = useState("");
+  const [landmark, setLandmark] = useState("");
   const [stateName, setStateName] = useState("");
+  const [pincode, setPincode] = useState("");
+  const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [addressLabel, setAddressLabel] = useState("");
+  const [bookedForOther, setBookedForOther] = useState(false);
+  const [saveAsNew, setSaveAsNew] = useState(false);
+  const [saveAsLabel, setSaveAsLabel] = useState<SavedAddressLabel>("HOME");
+  const [saveAsCustomLabel, setSaveAsCustomLabel] = useState("");
+  const [savingAddress, setSavingAddress] = useState(false);
   const [pickupAddress, setPickupAddress] = useState("");
   const [dropAddress, setDropAddress] = useState("");
   const [notes, setNotes] = useState("");
@@ -160,7 +184,96 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
   const estimate = stayQuote?.total ?? (isTour ? unitPrice * travelers : unitPrice);
 
   function exactAddress() {
-    return withStateDetails(houseNumber, stateName, isCab ? pickupAddress || address : address);
+    const base = isCab ? pickupAddress || address : address;
+    const withLandmark = landmark.trim()
+      ? `${base}${base.trim() ? ", " : ""}Near ${landmark.trim().replace(/^near\s+/i, "")}`
+      : base;
+    const full = withStateDetails(houseNumber, stateName, withLandmark);
+    if (pincode.trim() && !full.includes(pincode.trim())) {
+      return [full, pincode.trim()].filter(Boolean).join(", ");
+    }
+    return full;
+  }
+
+  function applySavedAddress(item: SavedAddress) {
+    setSelectedAddressId(item.id);
+    setAddressLabel(savedAddressDisplayLabel(item));
+    setHouseNumber(item.houseNumber ?? "");
+    setLandmark(item.landmark ?? "");
+    setStateName(item.state ?? "");
+    setPincode(item.pincode ?? "");
+    setAddress(item.address ?? "");
+    if (isCab) setPickupAddress(item.address ?? "");
+    setCustomerLat(item.lat ?? null);
+    setCustomerLng(item.lng ?? null);
+    setGpsState("idle");
+    setSaveAsNew(false);
+    setFormError("");
+    if (item.recipientName?.trim() || item.recipientPhone?.trim()) {
+      setBookedForOther(true);
+      setGuestName(item.recipientName?.trim() ?? "");
+      setGuestPhone((item.recipientPhone ?? "").replace(/\D/g, "").slice(-10));
+    } else {
+      setBookedForOther(false);
+    }
+    writeSavedLocation(toSavedLocationFromAddress(item));
+  }
+
+  function applySearchHit(hit: StreetAddress & { lat: number; lng: number }) {
+    const full = hit.full || [hit.line1, hit.line2].filter(Boolean).join(", ");
+    setSelectedAddressId("");
+    setAddressLabel("");
+    setAddress(full);
+    if (isCab) setPickupAddress(full);
+    if (hit.houseNumber?.trim()) setHouseNumber(hit.houseNumber.trim());
+    if (hit.state?.trim()) setStateName(hit.state.trim());
+    const pin = pinFromAddressText(full);
+    if (pin) setPincode(pin);
+    setCustomerLat(hit.lat);
+    setCustomerLng(hit.lng);
+    setGpsState("idle");
+    setFormError("");
+  }
+
+  async function maybeSaveCurrentAddress() {
+    if (!saveAsNew || selectedAddressId) return true;
+    const cleanAddress = (isCab ? pickupAddress || address : address).trim();
+    if (cleanAddress.length < 3) return true;
+    const cleanPhone = guestPhone.replace(/\D/g, "").slice(-10);
+    if (bookedForOther && cleanPhone && !/^\d{10}$/.test(cleanPhone)) {
+      setFormError("Enter a valid 10-digit mobile number for this person.");
+      return false;
+    }
+    setSavingAddress(true);
+    try {
+      const { saved } = await saveUserAddress(
+        {
+          label: saveAsLabel,
+          customLabel: saveAsLabel === "OTHER" ? saveAsCustomLabel.trim() : undefined,
+          recipientName: bookedForOther ? guestName.trim() : undefined,
+          recipientPhone: bookedForOther ? cleanPhone : undefined,
+          houseNumber: houseNumber.trim(),
+          landmark: landmark.trim(),
+          state: stateName.trim(),
+          pincode: pincode.replace(/\D/g, "").slice(0, 6),
+          address: cleanAddress,
+          lat: customerLat,
+          lng: customerLng,
+          isDefault: savedAddresses.length === 0,
+        },
+        null,
+        token,
+      );
+      setAddressLabel(savedAddressDisplayLabel(saved));
+      setSelectedAddressId(saved.id);
+      setSaveAsNew(false);
+      return true;
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not save address");
+      return false;
+    } finally {
+      setSavingAddress(false);
+    }
   }
 
   function toCartItem(when: string, extras?: { address?: string; lat?: number; lng?: number }) {
@@ -169,6 +282,8 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
     }
     const parsedGuests = Math.max(1, effectiveGuests);
     const parsedChildren = childrenAllowed && effectiveHasChildren === "yes" ? Math.max(1, Number(effectiveChildrenCount) || 1) : 0;
+    const resolvedGuestName = isHotel || bookedForOther ? guestName.trim() || undefined : undefined;
+    const resolvedGuestPhone = isHotel || bookedForOther ? guestPhone.replace(/\D/g, "").slice(-10) || undefined : undefined;
     return {
       listingId: listing.id,
       title: listing.title,
@@ -186,10 +301,13 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
         selectedRoom ? `${selectedRoom.name} · ${effectiveRoomsCount} room${effectiveRoomsCount === 1 ? "" : "s"} · max ${selectedRoom.guests} persons/room` : "",
         selectedService ? `Selected service: ${selectedService}` : "",
         isHotel ? (parsedChildren > 0 ? `Children: ${parsedChildren}` : "Children: none") : "",
+        bookedForOther && resolvedGuestName ? `Booked for: ${resolvedGuestName}${resolvedGuestPhone ? ` (${resolvedGuestPhone})` : ""}` : "",
         notes,
       ].filter(Boolean).join("\n"),
-      guestName: isHotel ? guestName.trim() : undefined,
-      guestPhone: isHotel ? guestPhone.replace(/\D/g, "").slice(-10) : undefined,
+      guestName: resolvedGuestName,
+      guestPhone: resolvedGuestPhone,
+      addressLabel: addressLabel || undefined,
+      bookedForOther: bookedForOther || undefined,
       guests: isHotel ? parsedGuests : undefined,
       children: isHotel ? parsedChildren : undefined,
       roomName: isHotel ? selectedRoom?.name : undefined,
@@ -242,6 +360,10 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
       full = place.full || [place.line1, place.line2].filter(Boolean).join(", ") || full;
       if (place.houseNumber?.trim()) setHouseNumber(place.houseNumber);
       if (place.state?.trim()) setStateName(place.state);
+      const pin = pinFromAddressText(full);
+      if (pin) setPincode(pin);
+      setSelectedAddressId("");
+      setAddressLabel("Current location");
       if (persistGps) writeSavedLocation({ ...place, lat, lng, source: "gps" });
     } catch {
       if (persistGps) writeSavedLocation({ line1: full, line2: "", full, lat, lng, source: "gps" });
@@ -670,28 +792,80 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
           <LocationPopup
             locating={gpsState === "detecting"}
             detected={gpsState === "detected"}
+            saving={savingAddress}
+            savedAddresses={savedAddresses}
+            selectedAddressId={selectedAddressId}
             houseNumber={houseNumber}
+            landmark={landmark}
             stateName={stateName}
+            pincode={pincode}
             address={address}
+            bookedForOther={bookedForOther}
+            recipientName={guestName}
+            recipientPhone={guestPhone}
+            saveAsNew={saveAsNew}
+            saveAsLabel={saveAsLabel}
+            saveAsCustomLabel={saveAsCustomLabel}
             error={formError}
             title={isTour ? "Where should we pick you up?" : "Where are you staying?"}
-            subtitle={isTour ? "Share your pickup area for this tour." : "Use GPS, or add your stay address."}
+            subtitle={isTour ? "Use current location, saved address, or another person's pickup." : "Use GPS, or add your stay address."}
             onClose={() => {
               setGpsState("idle");
               setPhase("idle");
             }}
             onDetect={() => void detectLocation()}
-            onHouse={setHouseNumber}
-            onState={setStateName}
+            onSelectSaved={applySavedAddress}
+            onPickSearch={applySearchHit}
+            onHouse={(v) => {
+              setSelectedAddressId("");
+              setHouseNumber(v);
+            }}
+            onLandmark={(v) => {
+              setSelectedAddressId("");
+              setLandmark(v);
+            }}
+            onState={(v) => {
+              setSelectedAddressId("");
+              setStateName(v);
+            }}
+            onPincode={(v) => {
+              setSelectedAddressId("");
+              setPincode(v);
+            }}
             onAddress={(value) => {
+              setSelectedAddressId("");
+              setAddressLabel("");
               setGpsState("idle");
               setAddress(value);
+              if (!pincode.trim()) {
+                const pin = pinFromAddressText(value);
+                if (pin) setPincode(pin);
+              }
               setCustomerLat(null);
               setCustomerLng(null);
             }}
-            onContinue={() => {
+            onToggleOther={(checked) => {
+              setBookedForOther(checked);
+              if (checked && saveAsNew && saveAsLabel === "HOME") setSaveAsLabel("OTHER");
+            }}
+            onRecipientName={setGuestName}
+            onRecipientPhone={setGuestPhone}
+            onToggleSave={setSaveAsNew}
+            onSaveLabel={setSaveAsLabel}
+            onSaveCustomLabel={setSaveAsCustomLabel}
+            onContinue={async () => {
               try {
                 setFormError("");
+                if (!houseNumber.trim() && !stateName.trim()) {
+                  setFormError("Add house / flat number or state so the vendor can find the location.");
+                  return;
+                }
+                if (!address.trim()) {
+                  setFormError("Add the area and city too.");
+                  return;
+                }
+                const ok = await maybeSaveCurrentAddress();
+                if (!ok) return;
                 stayCheckout();
               } catch (err) {
                 setFormError(err instanceof Error ? err.message : "Could not book");
@@ -763,25 +937,71 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
         <LocationPopup
           locating={gpsState === "detecting"}
           detected={gpsState === "detected"}
+          saving={savingAddress}
+          savedAddresses={savedAddresses}
+          selectedAddressId={selectedAddressId}
           houseNumber={houseNumber}
+          landmark={landmark}
           stateName={stateName}
+          pincode={pincode}
           address={isCab ? pickupAddress || address : address}
+          bookedForOther={bookedForOther}
+          recipientName={guestName}
+          recipientPhone={guestPhone}
+          saveAsNew={saveAsNew}
+          saveAsLabel={saveAsLabel}
+          saveAsCustomLabel={saveAsCustomLabel}
           error={formError}
           title={listing.categoryId === "jobs" ? "Your location" : "Where should the vendor come?"}
-          subtitle={listing.categoryId === "jobs" ? "Use GPS, or share your area and city." : "Use GPS, or add house / flat details."}
+          subtitle={
+            listing.categoryId === "jobs"
+              ? "Use current location, saved address, or add another address."
+              : "Use current location, pick Home / Work / Office, or add another person's address."
+          }
           onClose={() => {
             setGpsState("idle");
             setPhase("idle");
           }}
           onDetect={() => void detectLocation()}
-          onHouse={setHouseNumber}
-          onState={setStateName}
+          onSelectSaved={applySavedAddress}
+          onPickSearch={applySearchHit}
+          onHouse={(v) => {
+            setSelectedAddressId("");
+            setHouseNumber(v);
+          }}
+          onLandmark={(v) => {
+            setSelectedAddressId("");
+            setLandmark(v);
+          }}
+          onState={(v) => {
+            setSelectedAddressId("");
+            setStateName(v);
+          }}
+          onPincode={(v) => {
+            setSelectedAddressId("");
+            setPincode(v);
+          }}
           onAddress={(value) => {
+            setSelectedAddressId("");
+            setAddressLabel("");
             setGpsState("idle");
             setAddress(value);
             if (isCab) setPickupAddress(value);
+            if (!pincode.trim()) {
+              const pin = pinFromAddressText(value);
+              if (pin) setPincode(pin);
+            }
           }}
-          onContinue={() => {
+          onToggleOther={(checked) => {
+            setBookedForOther(checked);
+            if (checked && saveAsNew && saveAsLabel === "HOME") setSaveAsLabel("OTHER");
+          }}
+          onRecipientName={setGuestName}
+          onRecipientPhone={setGuestPhone}
+          onToggleSave={setSaveAsNew}
+          onSaveLabel={setSaveAsLabel}
+          onSaveCustomLabel={setSaveAsCustomLabel}
+          onContinue={async () => {
             const value = address.trim() || pickupAddress.trim();
             if (!houseNumber.trim() && !stateName.trim()) {
               setFormError("Add house / flat number or state.");
@@ -791,9 +1011,18 @@ export function ListingBookingCard({ listing }: { listing: BookableListing }) {
               setFormError("Type the area and city too.");
               return;
             }
+            if (bookedForOther && guestPhone.trim()) {
+              const phoneDigits = guestPhone.replace(/\D/g, "").slice(-10);
+              if (!/^\d{10}$/.test(phoneDigits)) {
+                setFormError("Enter a valid 10-digit mobile number for this person.");
+                return;
+              }
+            }
             setFormError("");
             if (isCab) setPickupAddress(value);
             setAddress(value);
+            const ok = await maybeSaveCurrentAddress();
+            if (!ok) return;
             finishService();
           }}
         />
@@ -935,34 +1164,80 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function LocationPopup({
   locating,
   detected,
+  saving,
+  savedAddresses,
+  selectedAddressId,
   houseNumber,
+  landmark,
   stateName,
+  pincode,
   address,
+  bookedForOther,
+  recipientName,
+  recipientPhone,
+  saveAsNew,
+  saveAsLabel,
+  saveAsCustomLabel,
   error,
   title,
   subtitle,
   onClose,
   onDetect,
+  onSelectSaved,
+  onPickSearch,
   onHouse,
+  onLandmark,
   onState,
+  onPincode,
   onAddress,
+  onToggleOther,
+  onRecipientName,
+  onRecipientPhone,
+  onToggleSave,
+  onSaveLabel,
+  onSaveCustomLabel,
   onContinue,
 }: {
   locating: boolean;
   detected: boolean;
+  saving: boolean;
+  savedAddresses: SavedAddress[];
+  selectedAddressId: string;
   houseNumber: string;
+  landmark: string;
   stateName: string;
+  pincode: string;
   address: string;
+  bookedForOther: boolean;
+  recipientName: string;
+  recipientPhone: string;
+  saveAsNew: boolean;
+  saveAsLabel: SavedAddressLabel;
+  saveAsCustomLabel: string;
   error: string;
   title: string;
   subtitle: string;
   onClose: () => void;
   onDetect: () => void;
+  onSelectSaved: (item: SavedAddress) => void;
+  onPickSearch: (hit: StreetAddress & { lat: number; lng: number }) => void;
   onHouse: (value: string) => void;
+  onLandmark: (value: string) => void;
   onState: (value: string) => void;
+  onPincode: (value: string) => void;
   onAddress: (value: string) => void;
-  onContinue: () => void;
+  onToggleOther: (checked: boolean) => void;
+  onRecipientName: (value: string) => void;
+  onRecipientPhone: (value: string) => void;
+  onToggleSave: (checked: boolean) => void;
+  onSaveLabel: (label: SavedAddressLabel) => void;
+  onSaveCustomLabel: (value: string) => void;
+  onContinue: () => void | Promise<void>;
 }) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const [hits, setHits] = useState<Array<StreetAddress & { lat: number; lng: number }>>([]);
+  const [searching, setSearching] = useState(false);
+
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -971,19 +1246,43 @@ function LocationPopup({
     };
   }, []);
 
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setHits([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/location/search?q=${encodeURIComponent(q)}`);
+        const data = (await res.json()) as Array<StreetAddress & { lat: number; lng: number }>;
+        setHits(Array.isArray(data) ? data : []);
+      } catch {
+        setHits([]);
+      } finally {
+        setSearching(false);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
   if (typeof document === "undefined") return null;
 
   return createPortal(
     <div className="fixed inset-0 z-[90] flex items-end justify-center bg-[#071614]/55 md:items-center md:p-5">
       <button type="button" className="absolute inset-0" aria-label="Close" onClick={onClose} />
-      <div className="relative max-h-[min(90vh,680px)] w-full max-w-lg overflow-y-auto rounded-t-[28px] bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-18px_50px_-24px_rgba(7,22,20,0.45)] md:rounded-[28px] md:px-7 md:pb-7 md:pt-6 md:shadow-[0_24px_70px_-30px_rgba(7,22,20,0.55)]">
+      <div className="relative max-h-[min(92vh,760px)] w-full max-w-lg overflow-y-auto rounded-t-[28px] bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-18px_50px_-24px_rgba(7,22,20,0.45)] md:rounded-[28px] md:px-7 md:pb-7 md:pt-6 md:shadow-[0_24px_70px_-30px_rgba(7,22,20,0.55)]">
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[#eadfcd] md:hidden" />
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e6f4f1] text-[#0f766e]"><MapPin className="h-4 w-4" aria-hidden /></span>
+            <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e6f4f1] text-[#0f766e]">
+              <MapPin className="h-4 w-4" aria-hidden />
+            </span>
             <div>
-            <h3 className="text-[18px] font-semibold tracking-tight text-[#12241f]">{title}</h3>
-            <p className="mt-0.5 text-[13px] leading-5 text-[#7a6a52]">{subtitle}</p>
+              <h3 className="text-[18px] font-semibold tracking-tight text-[#12241f]">{title}</h3>
+              <p className="mt-0.5 text-[13px] leading-5 text-[#7a6a52]">{subtitle}</p>
             </div>
           </div>
           <button
@@ -1009,24 +1308,103 @@ function LocationPopup({
           ) : (
             <LocateFixed className="h-4 w-4" strokeWidth={2.2} aria-hidden />
           )}
-          {locating ? "Detecting…" : detected ? "Detected" : "Use exact location"}
+          {locating ? "Detecting current location…" : detected ? "Current location detected" : "Use current location (GPS)"}
         </button>
 
-        <div className="my-5 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#b3a48c]">
+        {savedAddresses.length > 0 ? (
+          <div className="mt-4">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#7a6a52]">
+              Saved addresses
+            </p>
+            <div className="space-y-2">
+              {savedAddresses.map((item) => {
+                const active = selectedAddressId === item.id;
+                const display = savedAddressDisplayLabel(item);
+                const full = savedAddressFullLine(item);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onSelectSaved(item)}
+                    className={cn(
+                      "flex w-full items-start gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition",
+                      active
+                        ? "border-[#0f766e] bg-[#f0fdfa] ring-1 ring-[#0f766e]"
+                        : "border-[#eee5d5] bg-[#fbf9f4] hover:border-[#d6c9b2]",
+                    )}
+                  >
+                    <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#0f766e] ring-1 ring-[#e2ece9]">
+                      <AddressLabelIcon label={item.label} className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-semibold text-[#12241f]">{display}</span>
+                        {item.recipientName ? (
+                          <span className="text-[11px] font-medium text-[#0f766e]">· {item.recipientName}</span>
+                        ) : null}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-[#5b6e68]">{full}</span>
+                    </span>
+                    {active ? <Check className="mt-1 h-4 w-4 shrink-0 text-[#0f766e]" aria-hidden /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="my-4 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#b3a48c]">
           <span className="h-px flex-1 bg-[#efe6d4]" />
-          or enter address
+          or add / enter address
           <span className="h-px flex-1 bg-[#efe6d4]" />
         </div>
 
         <div className="space-y-2.5 rounded-2xl border border-[#eee5d5] bg-[#fbf9f4] p-3.5">
+          {/* Search area for another location */}
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7a6a52]" aria-hidden />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search area, street, or another city…"
+              className={`${stayInput} mt-0 bg-white pl-9`}
+            />
+            {searching ? (
+              <Loader2 className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-[#7a6a52]" aria-hidden />
+            ) : null}
+            {hits.length > 0 ? (
+              <ul className="mt-1.5 max-h-40 overflow-y-auto rounded-xl border border-[#eadfcd] bg-white py-1 shadow-md">
+                {hits.map((hit) => (
+                  <li key={`${hit.full}-${hit.lat}-${hit.lng}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPickSearch(hit);
+                        setSearchQuery("");
+                        setHits([]);
+                      }}
+                      className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-[#f6f1e8]"
+                    >
+                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0f766e]" aria-hidden />
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-semibold text-[#12241f]">{hit.line1}</span>
+                        <span className="block truncate text-[11px] text-[#7a6a52]">{hit.full || hit.line2}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
               <span className="mb-1 block text-[11px] font-medium text-[#7a6a52]">House / flat</span>
               <input value={houseNumber} onChange={(e) => onHouse(e.target.value)} placeholder="12A" className={`${stayInput} mt-0 bg-white`} />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[11px] font-medium text-[#7a6a52]">State</span>
-              <input value={stateName} onChange={(e) => onState(e.target.value)} placeholder="State" className={`${stayInput} mt-0 bg-white`} />
+              <span className="mb-1 block text-[11px] font-medium text-[#7a6a52]">Landmark</span>
+              <input value={landmark} onChange={(e) => onLandmark(e.target.value)} placeholder="Near temple" className={`${stayInput} mt-0 bg-white`} />
             </label>
           </div>
           <label className="block">
@@ -1039,14 +1417,112 @@ function LocationPopup({
               className={`${stayInput} mt-0 resize-none bg-white`}
             />
           </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-medium text-[#7a6a52]">State</span>
+              <input value={stateName} onChange={(e) => onState(e.target.value)} placeholder="State" className={`${stayInput} mt-0 bg-white`} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-medium text-[#7a6a52]">Pincode</span>
+              <input
+                inputMode="numeric"
+                maxLength={6}
+                value={pincode}
+                onChange={(e) => onPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="500001"
+                className={`${stayInput} mt-0 bg-white`}
+              />
+            </label>
+          </div>
+
+          {/* Booking for another person */}
+          <div className="rounded-xl border border-[#eadfcd] bg-white p-2.5">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#12241f]">
+              <input
+                type="checkbox"
+                checked={bookedForOther}
+                onChange={(e) => onToggleOther(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#0f3d38]"
+              />
+              <UserRound className="h-3.5 w-3.5 text-[#0f766e]" aria-hidden />
+              Booking for another person?
+            </label>
+            {bookedForOther ? (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <input
+                  value={recipientName}
+                  onChange={(e) => onRecipientName(e.target.value)}
+                  placeholder="Person name"
+                  className={`${stayInput} mt-0 bg-[#fbf9f4]`}
+                />
+                <input
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={recipientPhone}
+                  onChange={(e) => onRecipientPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                  placeholder="10-digit mobile"
+                  className={`${stayInput} mt-0 bg-[#fbf9f4]`}
+                />
+              </div>
+            ) : null}
+          </div>
+
+          {/* Save address as Home / Work / Office / Other */}
+          {!selectedAddressId ? (
+            <div className="rounded-xl border border-[#eadfcd] bg-white p-2.5">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#12241f]">
+                <input
+                  type="checkbox"
+                  checked={saveAsNew}
+                  onChange={(e) => onToggleSave(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#0f3d38]"
+                />
+                Save this address for future bookings
+              </label>
+              {saveAsNew ? (
+                <div className="mt-2 space-y-2">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ADDRESS_LABEL_OPTIONS.map((opt) => {
+                      const active = saveAsLabel === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => onSaveLabel(opt.value)}
+                          className={cn(
+                            "flex h-9 items-center justify-center gap-1 rounded-full px-2 text-[11px] font-semibold ring-1 transition",
+                            active
+                              ? "bg-[#0f3d38] text-white ring-[#0f3d38]"
+                              : "bg-[#fbf9f4] text-[#12241f] ring-[#eadfcd]",
+                          )}
+                        >
+                          <AddressLabelIcon label={opt.value} className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {saveAsLabel === "OTHER" ? (
+                    <input
+                      value={saveAsCustomLabel}
+                      onChange={(e) => onSaveCustomLabel(e.target.value)}
+                      placeholder="Custom name (e.g. Mom's House, Ravi)"
+                      className={`${stayInput} mt-0 bg-[#fbf9f4]`}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         {error ? <p className="mt-2 text-sm text-[var(--error)]">{error}</p> : null}
         <button
           type="button"
-          onClick={onContinue}
-          className="mt-4 inline-flex h-12 w-full items-center justify-center rounded-full bg-[#0f3d38] text-sm font-semibold text-white shadow-[0_10px_20px_-12px_rgba(15,61,56,0.8)]"
+          disabled={saving}
+          onClick={() => void onContinue()}
+          className="mt-4 inline-flex h-12 w-full items-center justify-center rounded-full bg-[#0f3d38] text-sm font-semibold text-white shadow-[0_10px_20px_-12px_rgba(15,61,56,0.8)] disabled:opacity-60"
         >
-          Continue with address
+          {saving ? "Saving address…" : "Continue with address"}
         </button>
       </div>
     </div>,
